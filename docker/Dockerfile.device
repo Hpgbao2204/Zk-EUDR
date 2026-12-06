@@ -1,0 +1,6 @@
+# Minimal image for an emulated edge gateway: only the prover binary.
+# Build the binary first: GOOS=linux GOARCH=amd64 go build -o bin/provebench ./cmd/provebench
+# (GOARCH=arm64 for the qemu functional check).
+FROM gcr.io/distroless/static-debian12
+COPY bin/provebench /provebench
+ENTRYPOINT ["/provebench"]

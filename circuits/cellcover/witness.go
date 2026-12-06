@@ -75,6 +75,9 @@ func Assign(p Params, pl Plot, reg *p2.Tree, m *mapc.Map, mtree *p2.Tree, pol ge
 	if m.T != p.T || m.NTX != p.NTX {
 		return nil, fmt.Errorf("cellcover: map tiling does not match params")
 	}
+	if mtree.Depth != p.DepthMap || reg.Depth != p.DepthReg {
+		return nil, fmt.Errorf("cellcover: tree depths (map %d, registry %d) do not match params (%d, %d)", mtree.Depth, reg.Depth, p.DepthMap, p.DepthReg)
+	}
 	D := p.D
 	ymin, ymax := poly[0].Y, poly[0].Y
 	for _, q := range poly {
