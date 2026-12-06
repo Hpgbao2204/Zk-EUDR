@@ -1,0 +1,13 @@
+# data, keys and results stay on the evaluation host
+data/
+keys/
+results/
+*.pk
+*.vk
+*.ccs
+*.zip
+*.tif
+*.shp
+*.dbf
+*.shx
+*.prj
