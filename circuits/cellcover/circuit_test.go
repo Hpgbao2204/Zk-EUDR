@@ -15,7 +15,7 @@ import (
 )
 
 func testParams() Params {
-	return Params{D: 16, T: 16, NTX: 4, Vmax: 8, Hmax: 12, Kmax: 4, Cmax: 4, Rho: 24, DepthMap: 8, DepthReg: 4, CoordBits: 32}
+	return Params{D: 16, T: 16, NTX: 4, Vmax: 8, Hmax: 12, Kmax: 4, Cmax: 4, Pmax: 64, Rho: 24, DepthMap: 8, DepthReg: 4, CoordBits: 32}
 }
 
 func testWorld(t *testing.T, p Params, seed int64) (*mapc.Map, *p2.Tree) {
@@ -132,4 +132,29 @@ func TestProveBothBackends(t *testing.T) {
 	}
 	assert := test.NewAssert(t)
 	assert.ProverSucceeded(New(p), res.Assignment, test.WithCurves(ecc.BLS12_377), test.WithBackends(backend.GROTH16, backend.PLONK), test.NoFuzzing(), test.NoSerializationChecks())
+}
+
+// Dropping one (edge, row) pair from the list must be rejected.
+func TestDroppedPairFails(t *testing.T) {
+	p := testParams()
+	m, mt := testWorld(t, p, 3)
+	pl := Plot{Poly: polys[1], Salt: p2.E(99), Pk: p2.E(5), Cap: 10, RegIdx: 3}
+	reg := registry(p, &pl)
+	res, err := Assign(p, pl, reg, m, mt, geom.Policy{Kappa: -1, KappaL: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := res.Assignment
+	n := 0
+	for n < p.Pmax && toI(a.PAct[n]) == 1 {
+		n++
+	}
+	drop := n / 2
+	for s := drop; s+1 < n; s++ {
+		a.PE[s], a.PR[s], a.IotaLo[s], a.IotaHi[s], a.ClipS[s], a.ClipE[s] = a.PE[s+1], a.PR[s+1], a.IotaLo[s+1], a.IotaHi[s+1], a.ClipS[s+1], a.ClipE[s+1]
+	}
+	a.PAct[n-1], a.PE[n-1], a.PR[n-1] = 0, 0, 0
+	if test.IsSolved(New(p), a, ecc.BLS12_377.ScalarField()) == nil {
+		t.Fatal("pair list with a missing pair accepted")
+	}
 }

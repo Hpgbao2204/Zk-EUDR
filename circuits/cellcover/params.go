@@ -13,6 +13,7 @@ type Params struct {
 	Hmax     int   // row slots
 	Kmax     int   // run slots per row (power of two)
 	Cmax     int   // crossing slots per row (even)
+	Pmax     int   // (edge, row) pair slots, at least sum_k r_k
 	Rho      int   // row-word slots
 	DepthMap int   // depth of the map tree
 	DepthReg int   // depth of the registry tree

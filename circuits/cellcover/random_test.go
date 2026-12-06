@@ -15,7 +15,7 @@ import (
 // Random star-shaped plots: the circuit accepts exactly the reference verdict.
 func TestRandomPlots(t *testing.T) {
 	p := testParams()
-	p.Hmax, p.Kmax, p.Cmax, p.Rho = 14, 4, 8, 40
+	p.Hmax, p.Kmax, p.Cmax, p.Rho, p.Pmax = 14, 4, 8, 40, 96
 	m, mt := testWorld(t, p, 5)
 	rng := rand.New(rand.NewSource(11))
 	n := 0

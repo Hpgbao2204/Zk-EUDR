@@ -137,7 +137,7 @@ func Assign(p Params, pl Plot, reg *p2.Tree, m *mapc.Map, mtree *p2.Tree, pol ge
 			}
 		}
 	}
-	for _, vs := range [][][]frontend.Variable{c.IotaLo, c.IotaHi, c.ClipS, c.ClipE, c.SN, c.SM, c.SAct, c.InnLo, c.InnHi, c.InnNE, c.InnS, c.InnE, c.RunA, c.RunB, c.RunAct, c.RunTx, c.RunW, c.WF, c.WL, c.WPath} {
+	for _, vs := range [][][]frontend.Variable{c.SN, c.SM, c.SAct, c.InnLo, c.InnHi, c.InnNE, c.InnS, c.InnE, c.RunA, c.RunB, c.RunAct, c.RunTx, c.RunW, c.WF, c.WL, c.WPath} {
 		zero(vs)
 	}
 	c.NV = len(poly)
@@ -162,13 +162,28 @@ func Assign(p Params, pl Plot, reg *p2.Tree, m *mapc.Map, mtree *p2.Tree, pol ge
 	c.RMap = mtree.Root()
 	c.J0 = J0
 
-	// clips
-	for _, cl := range geom.Clips(poly, D) {
+	// edges and the (edge, row) pair list
+	for _, vs := range [][]frontend.Variable{c.ERlo, c.ERhi, c.PE, c.PR, c.PAct, c.IotaLo, c.IotaHi, c.ClipS, c.ClipE} {
+		for i := range vs {
+			vs[i] = 0
+		}
+	}
+	clips := geom.Clips(poly, D)
+	if len(clips) > p.Pmax {
+		return nil, ErrTooSmall{"edge-row pairs", len(clips), p.Pmax}
+	}
+	first := map[int]bool{}
+	for s, cl := range clips {
 		w := int64(cl.Row) - J0
-		c.IotaLo[cl.Edge][w] = cl.IotaLo
-		c.IotaHi[cl.Edge][w] = cl.IotaHi
-		c.ClipS[cl.Edge][w] = find(w, cl.IotaLo)
-		c.ClipE[cl.Edge][w] = find(w, cl.IotaHi)
+		if !first[cl.Edge] {
+			first[cl.Edge] = true
+			c.ERlo[cl.Edge] = w
+		}
+		c.ERhi[cl.Edge] = w
+		c.PE[s], c.PR[s], c.PAct[s] = cl.Edge, w, 1
+		c.IotaLo[s], c.IotaHi[s] = cl.IotaLo, cl.IotaHi
+		c.ClipS[s] = find(w, cl.IotaLo)
+		c.ClipE[s] = find(w, cl.IotaHi)
 	}
 	// crossings and inner intervals
 	cr := geom.Crossings(poly, D, J0, H)

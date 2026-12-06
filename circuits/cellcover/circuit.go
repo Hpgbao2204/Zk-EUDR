@@ -45,8 +45,11 @@ type Circuit struct {
 	Kappa, KappaL frontend.Variable
 	J0            frontend.Variable
 
-	// per (edge, row): clipped cells and the run that holds them
-	IotaLo, IotaHi, ClipS, ClipE [][]frontend.Variable // [Vmax][Hmax]
+	// per edge: first and last row of the window it meets
+	ERlo, ERhi []frontend.Variable
+	// (edge, row) pair list: clipped cells and the runs that hold them
+	PE, PR, PAct                 []frontend.Variable // [Pmax]
+	IotaLo, IotaHi, ClipS, ClipE []frontend.Variable
 
 	// per row: sorted crossings (N/M), and per pair the inner interval and its run
 	SN, SM, SAct          [][]frontend.Variable // [Hmax][Cmax]
@@ -76,7 +79,8 @@ func New(p Params) *Circuit {
 	L := p.limbs()
 	return &Circuit{P: p,
 		X: mk(p.Vmax), Y: mk(p.Vmax), RegPath: mk(p.DepthReg),
-		IotaLo: mk2(p.Vmax, p.Hmax), IotaHi: mk2(p.Vmax, p.Hmax), ClipS: mk2(p.Vmax, p.Hmax), ClipE: mk2(p.Vmax, p.Hmax),
+		ERlo: mk(p.Vmax), ERhi: mk(p.Vmax), PE: mk(p.Pmax), PR: mk(p.Pmax), PAct: mk(p.Pmax),
+		IotaLo: mk(p.Pmax), IotaHi: mk(p.Pmax), ClipS: mk(p.Pmax), ClipE: mk(p.Pmax),
 		SN: mk2(p.Hmax, p.Cmax), SM: mk2(p.Hmax, p.Cmax), SAct: mk2(p.Hmax, p.Cmax),
 		InnLo: mk2(p.Hmax, p.Cmax/2), InnHi: mk2(p.Hmax, p.Cmax/2), InnNE: mk2(p.Hmax, p.Cmax/2), InnS: mk2(p.Hmax, p.Cmax/2), InnE: mk2(p.Hmax, p.Cmax/2),
 		RunA: mk2(p.Hmax, p.Kmax), RunB: mk2(p.Hmax, p.Kmax), RunAct: mk2(p.Hmax, p.Kmax), RunTx: mk2(p.Hmax, p.Kmax), RunW: mk2(p.Hmax, p.Kmax),
@@ -220,9 +224,13 @@ func (c *Circuit) Define(api frontend.API) error {
 		g.geq0(api.Mul(on, api.Sub(b, hi)), CB)
 	}
 
-	// ---- per edge and row: clipping (14)-(15) and crossings
-	var crossTerms []struct{ on, n, m frontend.Variable; r int }
+	// ---- edges: oriented endpoints and the rows each one meets
+	type term struct{ on, n, m, r frontend.Variable }
+	var crossTerms []term
 	PB := 2*CB + 16 // bits of products
+	tX0, tY0, tX1, tY1 := logderivlookup.New(api), logderivlookup.New(api), logderivlookup.New(api), logderivlookup.New(api)
+	tRlo, tRhi := logderivlookup.New(api), logderivlookup.New(api)
+	rlos, rhis := mk(p.Vmax), mk(p.Vmax)
 	for k := 0; k < p.Vmax; k++ {
 		xa, ya := c.X[k], c.Y[k]
 		var xb, yb frontend.Variable
@@ -237,6 +245,61 @@ func (c *Circuit) Define(api frontend.API) error {
 		y0 := api.Select(sw, yb, ya)
 		x1 := api.Select(sw, xa, xb)
 		y1 := api.Select(sw, ya, yb)
+		tX0.Insert(x0)
+		tY0.Insert(y0)
+		tX1.Insert(x1)
+		tY1.Insert(y1)
+		// rows of the window whose closed strip meets [y0, y1]:
+		// rlo = ceil(y0/D) - 1 - J0, rhi = floor(y1/D) - J0
+		rlo, rhi := c.ERlo[k], c.ERhi[k]
+		on := act[k]
+		g.geq0(rlo, 16)
+		g.geq0(rhi, 16)
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rlo, 1), D), y0)), CB)       // (J0+rlo+1)D >= y0
+		g.geq0(api.Mul(on, api.Sub(y0, api.Mul(api.Add(c.J0, rlo), D), 1)), CB)       // (J0+rlo)D < y0
+		g.geq0(api.Mul(on, api.Sub(y1, api.Mul(api.Add(c.J0, rhi), D))), CB)          // (J0+rhi)D <= y1
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rhi, 1), D), y1, 1)), CB)    // y1 < (J0+rhi+1)D
+		tRlo.Insert(rlo)
+		tRhi.Insert(rhi)
+		rlos[k], rhis[k] = rlo, rhi
+	}
+
+	// ---- (edge, row) pairs: the list enumerates, in order, every row of every edge
+	for s := 0; s < p.Pmax; s++ {
+		on := c.PAct[s]
+		api.AssertIsBoolean(on)
+		e, r := c.PE[s], c.PR[s]
+		g.geq0(e, 16)
+		g.geq0(r, 16)
+		if s == 0 {
+			api.AssertIsEqual(on, 1)
+			api.AssertIsEqual(e, 0)
+			api.AssertIsEqual(r, rlos[0])
+		}
+		vals := []frontend.Variable{}
+		for _, t := range []logderivlookup.Table{tX0, tY0, tX1, tY1, tRlo, tRhi} {
+			vals = append(vals, t.Lookup(e)[0])
+		}
+		x0, y0, x1, y1, elo, ehi := vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]
+		_ = elo
+		if s+1 < p.Pmax {
+			nx := c.PAct[s+1]
+			api.AssertIsEqual(api.Mul(nx, api.Sub(1, on)), 0)
+			e2, r2 := c.PE[s+1], c.PR[s+1]
+			same := api.IsZero(api.Sub(e2, e))
+			// same edge: next row; new edge: e+1, this edge ended, next starts at its first row
+			api.AssertIsEqual(api.Mul(nx, same, api.Sub(r2, r, 1)), 0)
+			api.AssertIsEqual(api.Mul(nx, api.Sub(1, same), api.Sub(e2, e, 1)), 0)
+			api.AssertIsEqual(api.Mul(nx, api.Sub(1, same), api.Sub(r, ehi)), 0)
+			api.AssertIsEqual(api.Mul(nx, api.Sub(1, same), api.Sub(r2, tRlo.Lookup(e2)[0])), 0)
+			// the list ends at the last row of the last edge
+			endHere := api.Mul(on, api.Sub(1, nx))
+			api.AssertIsEqual(api.Mul(endHere, api.Sub(r, ehi)), 0)
+			api.AssertIsEqual(api.Mul(endHere, api.Sub(e, c.NV, -1)), 0)
+		} else {
+			api.AssertIsEqual(api.Mul(on, api.Sub(r, ehi)), 0)
+			api.AssertIsEqual(api.Mul(on, api.Sub(e, c.NV, -1)), 0)
+		}
 		dy := api.Sub(y1, y0)
 		dx := api.Sub(x1, x0)
 		horiz := api.IsZero(dy)
@@ -244,50 +307,43 @@ func (c *Circuit) Define(api frontend.API) error {
 		xmin := api.Select(dxNeg, x1, x0)
 		xmax := api.Select(dxNeg, x0, x1)
 		beta := api.Select(horiz, 1, dy)
-		for r := 0; r < p.Hmax; r++ {
-			jD := api.Mul(api.Add(c.J0, r), D)
-			jD1 := api.Add(jD, D)
-			loAbove := g.lt(jD, y0, CB) // y0 > jD
-			lo := api.Select(loAbove, y0, jD)
-			hiBelow := g.lt(y1, jD1, CB)
-			hi := api.Select(hiBelow, y1, jD1)
-			gap := g.lt(hi, lo, CB)
-			meets := api.Mul(act[k], api.Sub(1, gap))
-			// x at lo and hi as numerators over beta
-			at := func(y frontend.Variable) frontend.Variable {
-				return api.Add(api.Mul(x0, dy), api.Mul(api.Sub(y, y0), dx))
-			}
-			nLo, nHi := at(lo), at(hi)
-			alphaA := api.Select(horiz, xmin, api.Select(dxNeg, nHi, nLo))
-			alphaB := api.Select(horiz, xmax, api.Select(dxNeg, nLo, nHi))
-			il, ih := c.IotaLo[k][r], c.IotaHi[k][r]
-			// il*D*beta < alphaA <= (il+1)*D*beta
-			g.geq0(api.Mul(meets, api.Sub(alphaA, api.Mul(il, D, beta), 1)), PB)
-			g.geq0(api.Mul(meets, api.Sub(api.Mul(api.Add(il, 1), D, beta), alphaA)), PB)
-			// ih*D*beta <= alphaB < (ih+1)*D*beta
-			g.geq0(api.Mul(meets, api.Sub(alphaB, api.Mul(ih, D, beta))), PB)
-			g.geq0(api.Mul(meets, api.Sub(api.Mul(api.Add(ih, 1), D, beta), alphaB, 1)), PB)
-			contain(meets, r, c.ClipS[k][r], c.ClipE[k][r], il, ih)
-
-			// crossing of the centre line under the half-open rule
-			e2 := api.Add(api.Mul(2, jD), D)
-			below := g.lt(e2, api.Mul(2, y0), CB+2) // e2 < 2y0  -> no
-			above := g.lt(e2, api.Mul(2, y1), CB+2) // e2 < 2y1  -> yes
-			cross := api.Mul(act[k], api.Sub(1, below), above)
-			n := api.Add(api.Mul(2, x0, dy), api.Mul(api.Sub(e2, api.Mul(2, y0)), dx))
-			m := api.Mul(2, dy)
-			crossTerms = append(crossTerms, struct{ on, n, m frontend.Variable; r int }{cross, n, m, r})
+		jD := api.Mul(api.Add(c.J0, r), D)
+		jD1 := api.Add(jD, D)
+		lo := api.Select(g.lt(jD, y0, CB), y0, jD)
+		hi := api.Select(g.lt(y1, jD1, CB), y1, jD1)
+		g.geq0(api.Mul(on, api.Sub(hi, lo)), CB) // the strip meets the edge
+		at := func(y frontend.Variable) frontend.Variable {
+			return api.Add(api.Mul(x0, dy), api.Mul(api.Sub(y, y0), dx))
 		}
+		nLo, nHi := at(lo), at(hi)
+		alphaA := api.Select(horiz, xmin, api.Select(dxNeg, nHi, nLo))
+		alphaB := api.Select(horiz, xmax, api.Select(dxNeg, nLo, nHi))
+		il, ih := c.IotaLo[s], c.IotaHi[s]
+		g.geq0(il, CB)
+		g.geq0(ih, CB)
+		// (15): il*D*beta < alphaA <= (il+1)*D*beta and ih*D*beta <= alphaB < (ih+1)*D*beta
+		g.geq0(api.Mul(on, api.Sub(alphaA, api.Mul(il, D, beta), 1)), PB)
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(il, 1), D, beta), alphaA)), PB)
+		g.geq0(api.Mul(on, api.Sub(alphaB, api.Mul(ih, D, beta))), PB)
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(ih, 1), D, beta), alphaB, 1)), PB)
+		contain(on, r, c.ClipS[s], c.ClipE[s], il, ih)
+		// crossing of the centre line under the half-open rule: 2y0 <= e2 < 2y1
+		e2 := api.Add(api.Mul(2, jD), D)
+		below := g.lt(e2, api.Mul(2, y0), CB+2)
+		above := g.lt(e2, api.Mul(2, y1), CB+2)
+		cross := api.Mul(on, api.Sub(1, below), above)
+		n := api.Add(api.Mul(2, x0, dy), api.Mul(api.Sub(e2, api.Mul(2, y0)), dx))
+		crossTerms = append(crossTerms, term{cross, n, api.Mul(2, dy), r})
 	}
 
 	// ---- sorted crossing slots and inner intervals (16)
-	var slotTerms []struct{ on, n, m frontend.Variable; r int }
+	var slotTerms []term
 	for r := 0; r < p.Hmax; r++ {
 		for t := 0; t < p.Cmax; t++ {
 			api.AssertIsBoolean(c.SAct[r][t])
 			g.geq0(c.SN[r][t], PB)
 			g.geq0(c.SM[r][t], CB+2)
-			slotTerms = append(slotTerms, struct{ on, n, m frontend.Variable; r int }{c.SAct[r][t], c.SN[r][t], c.SM[r][t], r})
+			slotTerms = append(slotTerms, term{c.SAct[r][t], c.SN[r][t], c.SM[r][t], r})
 			if t+1 < p.Cmax {
 				api.AssertIsEqual(api.Mul(c.SAct[r][t+1], api.Sub(1, c.SAct[r][t])), 0)
 				lhs := api.Mul(c.SN[r][t], c.SM[r][t+1])
@@ -397,7 +453,7 @@ func (c *Circuit) Define(api frontend.API) error {
 		h.Write(gamma)
 		beta := h.Sum()
 		beta2 := api.Mul(beta, beta)
-		sum := func(ts []struct{ on, n, m frontend.Variable; r int }) frontend.Variable {
+		sum := func(ts []term) frontend.Variable {
 			acc := frontend.Variable(0)
 			for _, t := range ts {
 				enc := api.Add(t.n, api.Mul(beta, t.m), api.Mul(beta2, t.r))
