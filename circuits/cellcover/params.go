@@ -6,18 +6,18 @@ import "math/bits"
 
 // Params fixes the shape of one circuit (a size class).
 type Params struct {
-	D        int64 // lattice units per cell
-	T        int   // cells per tile side (row word length)
-	NTX      int   // tiles per map row (fixes the leaf index formula)
-	Vmax     int   // vertex slots
-	Hmax     int   // row slots
-	Kmax     int   // run slots per row (power of two)
-	Cmax     int   // crossing slots per row (even)
-	Pmax     int   // (edge, row) pair slots, at least sum_k r_k
-	Rho      int   // row-word slots
-	DepthMap int   // depth of the map tree
-	DepthReg int   // depth of the registry tree
-	CoordBits int  // bit length of lattice coordinates
+	D         int64 // lattice units per cell
+	T         int   // cells per tile side (row word length)
+	NTX       int   // tiles per map row (fixes the leaf index formula)
+	Vmax      int   // vertex slots
+	Hmax      int   // row slots
+	Kmax      int   // run slots per row (power of two)
+	Cmax      int   // crossing slots per row (even)
+	Pmax      int   // (edge, row) pair slots, at least sum_k r_k
+	Rho       int   // row-word slots
+	DepthMap  int   // depth of the map tree
+	DepthReg  int   // depth of the registry tree
+	CoordBits int   // bit length of lattice coordinates
 }
 
 // Infinity encodes an unbounded tolerance.

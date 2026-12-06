@@ -1,0 +1,49 @@
+// Package batch is the batch-leaf relation R_b: B consecutive log records are
+// appended to the registration log, processed with checks C1-C5 against the
+// volume state, and each emits one leaf of the verdict tree.
+package batch
+
+// Record kinds.
+const (
+	KindPad     = 0
+	KindPlot    = 1
+	KindHarvest = 2
+	KindLot     = 3
+)
+
+// Params fixes the shape of a batch leaf.
+type Params struct {
+	B     int     // records per batch
+	M     int     // max harvest inputs per lot
+	K     int     // max EPCIS events per lot
+	DS    int     // state tree depth
+	DL    int     // log tree depth
+	DV    int     // verdict tree depth
+	DR    int     // registry depth
+	Gamma []int64 // conversion factors in per mille, fixed in the relation
+}
+
+// Default parameters.
+func Default(b int) Params {
+	return Params{B: b, M: 4, K: 4, DS: 64, DL: 32, DV: 32, DR: 20, Gamma: []int64{1000, 800, 500, 250}}
+}
+
+// U is the number of state accesses per record slot.
+func (p Params) U() int {
+	if p.M > 3 {
+		return p.M
+	}
+	return 3
+}
+
+// value encodings in the state tree
+//
+//	cache  H(1, cm, nu)  -> b + 1
+//	volume H(2, cm, sig) -> u
+//	resid  H(3, nf)      -> 2*omega + b
+const (
+	tagCache = 1
+	tagVol   = 2
+	tagNf    = 3
+	qBits    = 60 // quantities are below 2^60
+)

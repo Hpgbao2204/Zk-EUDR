@@ -42,8 +42,8 @@ func (m *Map) idx(i, j int64) (int, bool) {
 
 func (m *Map) SetF(i, j int64, v bool) { set(m.f, m, i, j, v) }
 func (m *Map) SetL(i, j int64, v bool) { set(m.l, m, i, j, v) }
-func (m *Map) F(i, j int64) bool        { return get(m.f, m, i, j) }
-func (m *Map) L(i, j int64) bool        { return get(m.l, m, i, j) }
+func (m *Map) F(i, j int64) bool       { return get(m.f, m, i, j) }
+func (m *Map) L(i, j int64) bool       { return get(m.l, m, i, j) }
 
 func set(b []uint64, m *Map, i, j int64, v bool) {
 	k, ok := m.idx(i, j)

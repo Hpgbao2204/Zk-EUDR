@@ -49,10 +49,10 @@ func registry(p Params, pl *Plot) *p2.Tree {
 }
 
 var polys = []geom.Poly{
-	{{40, 40}, {130, 50}, {150, 120}, {60, 150}},                           // convex
+	{{40, 40}, {130, 50}, {150, 120}, {60, 150}},                                   // convex
 	{{40, 40}, {100, 30}, {110, 100}, {130, 30}, {200, 60}, {170, 160}, {50, 140}}, // notch
-	{{48, 48}, {128, 48}, {128, 128}, {48, 128}},                           // vertices on cell corners
-	{{250, 20}, {270, 25}, {300, 150}, {245, 160}},                         // crosses tile border at x=256
+	{{48, 48}, {128, 48}, {128, 128}, {48, 128}},                                   // vertices on cell corners
+	{{250, 20}, {270, 25}, {300, 150}, {245, 160}},                                 // crosses tile border at x=256
 }
 
 func TestSolved(t *testing.T) {

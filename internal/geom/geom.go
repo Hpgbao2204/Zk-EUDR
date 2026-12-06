@@ -66,9 +66,9 @@ func (p Poly) RowRange(D int64) (j0, h int64) {
 // Clip is the clipped x-range of edge k in row j and the cell columns it meets,
 // following (14)-(15): iota- = ceil(xa/D)-1, iota+ = floor(xb/D).
 type Clip struct {
-	Edge, Row        int
-	Xa, Xb           Rat
-	IotaLo, IotaHi   int64
+	Edge, Row      int
+	Xa, Xb         Rat
+	IotaLo, IotaHi int64
 }
 
 // Clips returns, for every edge and every row whose closed strip meets the

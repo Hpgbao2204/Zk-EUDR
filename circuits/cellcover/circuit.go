@@ -52,15 +52,15 @@ type Circuit struct {
 	IotaLo, IotaHi, ClipS, ClipE []frontend.Variable
 
 	// per row: sorted crossings (N/M), and per pair the inner interval and its run
-	SN, SM, SAct          [][]frontend.Variable // [Hmax][Cmax]
-	InnLo, InnHi, InnNE   [][]frontend.Variable // [Hmax][Cmax/2]
-	InnS, InnE            [][]frontend.Variable
+	SN, SM, SAct        [][]frontend.Variable // [Hmax][Cmax]
+	InnLo, InnHi, InnNE [][]frontend.Variable // [Hmax][Cmax/2]
+	InnS, InnE          [][]frontend.Variable
 
 	// runs
 	RunA, RunB, RunAct, RunTx, RunW [][]frontend.Variable // [Hmax][Kmax]
 
 	// row words
-	WAct, WTx, WTy, WY []frontend.Variable // [Rho]
+	WAct, WTx, WTy, WY []frontend.Variable   // [Rho]
 	WF, WL             [][]frontend.Variable // [Rho][limbs]
 	WPath              [][]frontend.Variable // [Rho][DepthMap]
 }
@@ -255,10 +255,10 @@ func (c *Circuit) Define(api frontend.API) error {
 		on := act[k]
 		g.geq0(rlo, 16)
 		g.geq0(rhi, 16)
-		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rlo, 1), D), y0)), CB)       // (J0+rlo+1)D >= y0
-		g.geq0(api.Mul(on, api.Sub(y0, api.Mul(api.Add(c.J0, rlo), D), 1)), CB)       // (J0+rlo)D < y0
-		g.geq0(api.Mul(on, api.Sub(y1, api.Mul(api.Add(c.J0, rhi), D))), CB)          // (J0+rhi)D <= y1
-		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rhi, 1), D), y1, 1)), CB)    // y1 < (J0+rhi+1)D
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rlo, 1), D), y0)), CB)    // (J0+rlo+1)D >= y0
+		g.geq0(api.Mul(on, api.Sub(y0, api.Mul(api.Add(c.J0, rlo), D), 1)), CB)    // (J0+rlo)D < y0
+		g.geq0(api.Mul(on, api.Sub(y1, api.Mul(api.Add(c.J0, rhi), D))), CB)       // (J0+rhi)D <= y1
+		g.geq0(api.Mul(on, api.Sub(api.Mul(api.Add(c.J0, rhi, 1), D), y1, 1)), CB) // y1 < (J0+rhi+1)D
 		tRlo.Insert(rlo)
 		tRhi.Insert(rhi)
 		rlos[k], rhis[k] = rlo, rhi
@@ -464,7 +464,6 @@ func (c *Circuit) Define(api frontend.API) error {
 		api.AssertIsEqual(sum(crossTerms), sum(slotTerms))
 		return nil
 	}, committed...)
-
 
 	// ---- verdict (13)
 	g.geq0(c.Kappa, 41)

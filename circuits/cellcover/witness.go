@@ -53,14 +53,17 @@ func kap(v int64) int64 {
 
 // Result is the assignment and what it proves.
 type Result struct {
-	Assignment *Circuit
-	Pass       bool
-	K, KL      int64
+	Assignment        *Circuit
+	Pass              bool
+	K, KL             int64
 	Rows, Runs, Words int
 }
 
 // ErrTooSmall reports that a plot does not fit the size class.
-type ErrTooSmall struct{ What string; Need, Have int }
+type ErrTooSmall struct {
+	What       string
+	Need, Have int
+}
 
 func (e ErrTooSmall) Error() string {
 	return fmt.Sprintf("cellcover: %s needs %d, class has %d", e.What, e.Need, e.Have)

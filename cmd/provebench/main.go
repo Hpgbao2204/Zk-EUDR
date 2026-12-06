@@ -110,7 +110,9 @@ func save(path string, v io.WriterTo) {
 	}
 }
 
-type rawWriter interface{ WriteRawTo(io.Writer) (int64, error) }
+type rawWriter interface {
+	WriteRawTo(io.Writer) (int64, error)
+}
 type rawWT struct{ rawWriter }
 
 func (r rawWT) WriteTo(w io.Writer) (int64, error) { return r.WriteRawTo(w) }
