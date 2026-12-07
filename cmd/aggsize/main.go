@@ -59,6 +59,6 @@ func main() {
 	t := time.Now()
 	acs := compile(ecc.BW6_761, c)
 	log.Printf("aggregator L=%d Q=%d B=%d classes=%d: %d R1CS, %d public, commitments=%v (%.0fs)",
-		*L, *Q, *B, *nc, acs.GetNbConstraints(), acs.GetNbPublicVariables(), acs.GetCommitments() != nil, time.Since(t).Seconds())
+		*L, *Q, *B, *nc, acs.GetNbConstraints(), acs.GetNbPublicVariables(), acs.GetCommitments().CommitmentIndexes(), time.Since(t).Seconds())
 	_ = wrap
 }

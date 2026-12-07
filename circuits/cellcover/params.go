@@ -18,6 +18,7 @@ type Params struct {
 	DepthMap  int   // depth of the map tree
 	DepthReg  int   // depth of the registry tree
 	CoordBits int   // bit length of lattice coordinates
+	NoMapTree bool  // RQ3 ablation: row words are not opened against RMap
 }
 
 // Infinity encodes an unbounded tolerance.

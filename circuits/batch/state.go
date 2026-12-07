@@ -35,6 +35,39 @@ func NewKey() *Key {
 	return &Key{Priv: k, X: x, Y: y}
 }
 
+// KeyFromBytes restores a key saved with Bytes.
+func KeyFromBytes(b []byte) (*Key, error) {
+	var k eddsa.PrivateKey
+	if _, err := k.SetBytes(b); err != nil {
+		return nil, err
+	}
+	var x, y fr.Element
+	x.Set(&k.PublicKey.A.X)
+	y.Set(&k.PublicKey.A.Y)
+	return &Key{Priv: &k, X: x, Y: y}, nil
+}
+
+// Bytes serialises the private key.
+func (k *Key) Bytes() []byte { return k.Priv.Bytes() }
+
+// KeyFromPoint returns a verification-only key.
+func KeyFromPoint(x, y fr.Element) *Key { return &Key{X: x, Y: y} }
+
+// Pub is the eddsa public key.
+func (k *Key) Pub() *eddsa.PublicKey {
+	var p eddsa.PublicKey
+	p.A.X.Set(&k.X)
+	p.A.Y.Set(&k.Y)
+	return &p
+}
+
+// Verify checks a signature on a field element.
+func (k *Key) Verify(sig []byte, m fr.Element) bool {
+	b := m.Bytes()
+	ok, err := k.Pub().Verify(sig, b[:], hash.POSEIDON2_BLS12_377.New())
+	return err == nil && ok
+}
+
 // PKH is the registry form of the key, H(Ax, Ay).
 func (k *Key) PKH() fr.Element { return p2.Hash(k.X, k.Y) }
 
@@ -63,12 +96,14 @@ type Record struct {
 	B  int64
 	// harvest (Cm, W, Season, Cap) / lot (Dds, In, Ts, QLot)
 	W, Season, Cap int64
+	Nonce          fr.Element // harvest: chosen by the cooperative, makes nf unique
 	Dds            fr.Element
 	In             []Input
 	Ts             []int64
 	QLot           int64
 	Signer         *Key
 	RegIdx         int
+	RegPath        []fr.Element // optional: registry path carried by the record
 	Sig            []byte
 }
 
@@ -78,7 +113,7 @@ func (p Params) Hash(r *Record, nu fr.Element) fr.Element {
 	case KindPlot:
 		return p2.Hash(p2.E(1), r.Cm, nu, p2.E(r.B))
 	case KindHarvest:
-		return p2.Hash(p2.E(2), r.Cm, p2.E(r.W), p2.E(r.Season), r.Signer.X, r.Signer.Y)
+		return p2.Hash(p2.E(2), r.Cm, p2.E(r.W), p2.E(r.Season), r.Nonce, r.Signer.X, r.Signer.Y)
 	case KindLot:
 		xs := []fr.Element{p2.E(3), r.Dds}
 		for t := 0; t < p.M; t++ {
@@ -107,26 +142,35 @@ type State struct {
 	St       *smt.Tree
 	Log, Ver *imt.Tree
 	Nu, Rmap fr.Element
-	Reg      *p2.Tree
+	Reg      *p2.Tree // optional when records carry their registry paths
+	RegRoot  fr.Element
 	Cnt, Fl  int64
-	dummy    *Key
-	dummySig []byte
+	// Permissive skips the validity checks the chaincode enforces, so that
+	// attack witnesses can be built (RQ3 only).
+	Permissive bool
+	dummy      *Key
+	dummySig   []byte
 }
 
 // NewState starts an empty log and state.
 func NewState(p Params, nu, rmap fr.Element, reg *p2.Tree) *State {
 	d := NewKey()
-	return &State{P: p, St: smt.New(p.DS), Log: imt.New(p.DL), Ver: imt.New(p.DV), Nu: nu, Rmap: rmap, Reg: reg,
+	st := &State{P: p, St: smt.New(p.DS), Log: imt.New(p.DL), Ver: imt.New(p.DV), Nu: nu, Rmap: rmap, Reg: reg,
 		dummy: d, dummySig: d.Sign(fr.Element{})}
+	if reg != nil {
+		st.RegRoot = reg.Root()
+	}
+	return st
 }
 
 func kCache(cm, nu fr.Element) fr.Element    { return p2.Hash(p2.E(tagCache), cm, nu) }
 func kVol(cm fr.Element, s int64) fr.Element { return p2.Hash(p2.E(tagVol), cm, p2.E(s)) }
 func kNf(nf fr.Element) fr.Element           { return p2.Hash(p2.E(tagNf), nf) }
 
-// Nf is the nullifier of the harvest at log position n.
-func (p Params) Nf(r *Record, n uint64) fr.Element {
-	return p2.Hash(p.Hash(r, fr.Element{}), p2.E(int64(n)))
+// Nf is the nullifier of a harvest, H(H(record), 1). The nonce in the record
+// makes it unique, so the chaincode can check freshness at endorsement.
+func (p Params) Nf(r *Record) fr.Element {
+	return p2.Hash(p.Hash(r, fr.Element{}), p2.E(1))
 }
 
 func fe(e fr.Element) frontend.Variable { var b big.Int; e.BigInt(&b); return &b }
@@ -173,7 +217,7 @@ var ErrInvalid = errors.New("batch: invalid record")
 // public plot columns and verdict.
 func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 	p := st.P
-	s := Slot{IsPlot: 0, IsHarv: 0, IsLot: 0, W: 0, Season: 0, Cap: 0, Dds: 0, QLot: 0, RegIdx: 0,
+	s := Slot{IsPlot: 0, IsHarv: 0, IsLot: 0, W: 0, Season: 0, Cap: 0, Dds: 0, Nonce: 0, QLot: 0, RegIdx: 0,
 		InNf: zeros(p.M), InQ: zeros(p.M), InG: zeros(p.M), InAct: zeros(p.M), InOmega: zeros(p.M), InB: zeros(p.M),
 		Ts: zeros(p.K), TsAct: zeros(p.K), RegPath: zeros(p.DR), LogSib: zeros(p.DL), Ops: make([]Op, p.U())}
 	pub := [3]frontend.Variable{0, 0, 0}
@@ -205,7 +249,7 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 		}
 		verdict = r.B
 	case KindHarvest:
-		s.IsHarv, s.W, s.Season, s.Cap, s.Dds = 1, r.W, r.Season, r.Cap, fe(r.Cm)
+		s.IsHarv, s.W, s.Season, s.Cap, s.Dds, s.Nonce = 1, r.W, r.Season, r.Cap, fe(r.Cm), fe(r.Nonce)
 		signer, sig = r.Signer, r.Sig
 		if ops[0], err = st.St.Read(kCache(r.Cm, st.Nu)); err != nil {
 			return s, pub, 0, err
@@ -213,20 +257,22 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 		hb, ok := val(ops[0])
 		if ok {
 			hb--
+		} else if p.Abl.NoC2 {
+			hb = 1
 		}
 		verdict = hb
 		kv := kVol(r.Cm, r.Season)
 		u, _ := st.St.Get(kv)
 		var ub big.Int
 		u.BigInt(&ub)
-		if ub.Int64()+r.W > r.Cap {
+		if ub.Int64()+r.W > r.Cap && !st.Permissive {
 			return s, pub, 0, fmt.Errorf("%w: harvest exceeds capacity", ErrInvalid)
 		}
 		if ops[1], err = st.St.Update(kv, p2.E(ub.Int64()+r.W)); err != nil {
 			return s, pub, 0, err
 		}
-		nf := p.Nf(r, st.Log.N)
-		if _, pres := st.St.Get(kNf(nf)); pres {
+		nf := p.Nf(r)
+		if _, pres := st.St.Get(kNf(nf)); pres && !st.Permissive {
 			return s, pub, 0, fmt.Errorf("%w: nullifier exists", ErrInvalid)
 		}
 		if ops[2], err = st.St.Update(kNf(nf), p2.E(2*r.W+hb)); err != nil {
@@ -248,7 +294,7 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 			var vb big.Int
 			v.BigInt(&vb)
 			om, hb := vb.Int64()/2, vb.Int64()%2
-			if om < in.Q {
+			if om < in.Q && !st.Permissive {
 				return s, pub, 0, fmt.Errorf("%w: over-consumption", ErrInvalid)
 			}
 			if ops[t], err = st.St.Update(kNf(in.Nf), p2.E(vb.Int64()-2*in.Q)); err != nil {
@@ -258,7 +304,7 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 			pass &= hb
 			sum += p.Gamma[in.Gamma] * in.Q
 		}
-		if sum != 1000*r.QLot {
+		if sum != 1000*r.QLot && !st.Permissive {
 			return s, pub, 0, fmt.Errorf("%w: mass balance", ErrInvalid)
 		}
 		for k, ts := range r.Ts {
@@ -279,7 +325,11 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 			return s, pub, 0, fmt.Errorf("%w: signature", ErrInvalid)
 		}
 		s.RegIdx = r.RegIdx
-		s.RegPath = feSlice(st.Reg.Path(r.RegIdx))
+		path := r.RegPath
+		if path == nil {
+			path = st.Reg.Path(r.RegIdx)
+		}
+		s.RegPath = feSlice(path)
 	}
 	s.Pub.Assign(tedwards.BLS12_377, pubBytes(signer))
 	s.Sig.Assign(tedwards.BLS12_377, sig)
@@ -299,11 +349,15 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 	return s, pub, verdict, nil
 }
 
-func pubBytes(k *Key) []byte { return k.Priv.PublicKey.Bytes() }
+func pubBytes(k *Key) []byte { return k.Pub().Bytes() }
 
-func signerVerify(k *Key, sig []byte, m fr.Element) (bool, error) {
-	b := m.Bytes()
-	return k.Priv.PublicKey.Verify(sig, b[:], hash.POSEIDON2_BLS12_377.New())
+func signerVerify(k *Key, sig []byte, m fr.Element) (bool, error) { return k.Verify(sig, m), nil }
+
+// ForgeCache writes a cache entry no plot-verdict record created (RQ3 only).
+func (st *State) ForgeCache(cm fr.Element, b int64) {
+	if _, err := st.St.Update(kCache(cm, st.Nu), p2.E(b+1)); err != nil {
+		panic(err)
+	}
 }
 
 // Snapshot is the chained part of the statement.
@@ -342,6 +396,6 @@ func (st *State) Batch(recs []*Record) (*Circuit, Snapshot, Snapshot, error) {
 	c.N0, c.N1, c.VN0, c.VN1 = s0.N, s1.N, s0.VN, s1.VN
 	c.Acc0, c.Acc1, c.V0, c.V1, c.St0, c.St1 = fe(s0.Acc), fe(s1.Acc), fe(s0.V), fe(s1.V), fe(s0.St), fe(s1.St)
 	c.Cnt0, c.Cnt1, c.Fl0, c.Fl1 = s0.Cnt, s1.Cnt, s0.Fl, s1.Fl
-	c.Nu, c.Rmap, c.Rreg = fe(st.Nu), fe(st.Rmap), fe(st.Reg.Root())
+	c.Nu, c.Rmap, c.Rreg = fe(st.Nu), fe(st.Rmap), fe(st.RegRoot)
 	return c, s0, s1, nil
 }

@@ -34,7 +34,7 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) harvest(cm fr.Element, reg int, wt int64) *Record {
-	r := &Record{Kind: KindHarvest, Cm: cm, W: wt, Season: 2026, Cap: 500, Signer: w.coop, RegIdx: reg}
+	r := &Record{Kind: KindHarvest, Cm: cm, W: wt, Season: 2026, Cap: 500, Signer: w.coop, RegIdx: reg, Nonce: p2.E(wt*7 + int64(reg))}
 	r.Sig = w.coop.Sign(w.p.Hash(r, w.st.Nu))
 	return r
 }
@@ -58,8 +58,8 @@ func TestBatchChain(t *testing.T) {
 	if err := test.IsSolved(New(w.p), c1, ecc.BLS12_377.ScalarField()); err != nil {
 		t.Fatalf("batch 1: %v", err)
 	}
-	nfA := w.p.Nf(hA, 2)
-	nfB := w.p.Nf(hB, 3)
+	nfA := w.p.Nf(hA)
+	nfB := w.p.Nf(hB)
 	// batch 2: harvest B, lot from A only (pass), lot from A and B (flag), a harvest of a plot never proved
 	l1 := w.lot([]Input{{Nf: nfA, Q: 40, Gamma: 0}}, 40, []int64{10, 20})
 	c2, s2a, s2, err := w.st.Batch([]*Record{hB, l1})

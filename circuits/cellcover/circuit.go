@@ -388,7 +388,9 @@ func (c *Circuit) Define(api frontend.API) error {
 		g.geq0(c.WTx[w], 24)
 		g.geq0(c.WTy[w], 24)
 		root := g.merkle(leaf, idx, c.WPath[w])
-		api.AssertIsEqual(api.Mul(c.WAct[w], api.Sub(root, c.RMap)), 0)
+		if !p.NoMapTree {
+			api.AssertIsEqual(api.Mul(c.WAct[w], api.Sub(root, c.RMap)), 0)
+		}
 		var fb, lb []frontend.Variable
 		for l := range c.WF[w] {
 			n := 128

@@ -20,7 +20,7 @@ type Op struct {
 type Slot struct {
 	IsPlot, IsHarv, IsLot frontend.Variable
 	// harvest
-	W, Season, Cap frontend.Variable
+	W, Season, Cap, Nonce frontend.Variable
 	// lot
 	Dds                   frontend.Variable
 	InNf, InQ, InG, InAct []frontend.Variable
@@ -102,7 +102,7 @@ func (c *Circuit) Define(api frontend.API) error {
 
 		// ---- record hashes and message
 		hPlot := g.Hash(1, cm, c.Nu, b)
-		hHarv := g.Hash(2, hcm, s.W, s.Season, s.Pub.A.X, s.Pub.A.Y)
+		hHarv := g.Hash(2, hcm, s.W, s.Season, s.Nonce, s.Pub.A.X, s.Pub.A.Y)
 		lotIn := []frontend.Variable{3, s.Dds}
 		for t := 0; t < p.M; t++ {
 			lotIn = append(lotIn, s.InNf[t], s.InQ[t], s.InG[t])
@@ -126,9 +126,11 @@ func (c *Circuit) Define(api frontend.API) error {
 		// ---- log append (real records)
 		nb := g.Bits(N, p.DL)
 		r0, r1 := g.Root2(0, hRec, nb, s.LogSib)
-		api.AssertIsEqual(api.Mul(real, api.Sub(r0, Acc)), 0)
-		Acc = api.Select(real, r1, Acc)
-		nf := g.Hash(hHarv, N)
+		if !p.Abl.NoLCEA {
+			api.AssertIsEqual(api.Mul(real, api.Sub(r0, Acc)), 0)
+			Acc = api.Select(real, r1, Acc)
+		}
+		nf := g.Hash(hHarv, 1)
 		N = api.Add(N, real)
 
 		// ---- state accesses
@@ -174,6 +176,9 @@ func (c *Circuit) Define(api frontend.API) error {
 		}
 		// verdicts
 		hb := api.Mul(op[0].Present, api.Sub(op[0].OldVal, 1))
+		if p.Abl.NoC2 {
+			hb = api.Add(hb, api.Sub(1, op[0].Present))
+		}
 		// cache entry values are 1 or 2
 		api.AssertIsEqual(api.Mul(op[0].Present, api.Add(s.IsPlot, s.IsHarv), api.Sub(op[0].OldVal, 1), api.Sub(op[0].OldVal, 2)), 0)
 		write := make([]frontend.Variable, p.U())
@@ -227,7 +232,7 @@ func (c *Circuit) Define(api frontend.API) error {
 			}
 		}
 		// apply the accesses in order
-		for u := 0; u < p.U(); u++ {
+		for u := 0; u < p.U() && !p.Abl.NoState; u++ {
 			o := op[u]
 			pos := g.KeyBits(keys[u], p.DS)
 			leafOld := api.Mul(o.Present, g.Hash(keys[u], o.OldVal))
@@ -245,6 +250,12 @@ func (c *Circuit) Define(api frontend.API) error {
 		V, VN = v1, api.Add(VN, 1)
 		Cnt = api.Add(Cnt, real)
 		Fl = api.Add(Fl, api.Mul(real, api.Sub(1, verdict)))
+	}
+	if p.Abl.NoLCEA {
+		Acc = c.Acc1
+	}
+	if p.Abl.NoState {
+		St = c.St1
 	}
 	for _, e := range [][2]frontend.Variable{{N, c.N1}, {Acc, c.Acc1}, {VN, c.VN1}, {V, c.V1}, {St, c.St1}, {Cnt, c.Cnt1}, {Fl, c.Fl1}} {
 		api.AssertIsEqual(e[0], e[1])

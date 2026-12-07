@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Deploy the ZK-EUDR chaincode on the Fabric test network (channel eudr).
+# usage: scripts/fabric.sh TEST_NETWORK_DIR
+set -euo pipefail
+TN=${1:?path to fabric-samples/test-network}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# the chaincode module imports the main module through a replace directive:
+# vendor it so the peer can build it without network access to the repo
+rm -rf "$ROOT/build/cc" && mkdir -p "$ROOT/build/cc"
+cp -r "$ROOT/chaincode"/*.go "$ROOT/chaincode/go.mod" "$ROOT/chaincode/go.sum" "$ROOT/build/cc/"
+mkdir -p "$ROOT/build/cc/zkeudr" && cp -r "$ROOT/go.mod" "$ROOT/go.sum" "$ROOT/circuits" "$ROOT/internal" "$ROOT/build/cc/zkeudr/"
+sed -i 's#=> ../#=> ./zkeudr#' "$ROOT/build/cc/go.mod"
+(cd "$ROOT/build/cc" && go mod vendor)
+cd "$TN"
+./network.sh down || true
+./network.sh up createChannel -c eudr -ca
+./network.sh deployCC -c eudr -ccn zkeudr -ccp "$ROOT/build/cc" -ccl go -ccv 1.0 -ccs 1
+echo "chaincode zkeudr deployed on channel eudr"

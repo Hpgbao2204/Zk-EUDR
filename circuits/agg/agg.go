@@ -11,10 +11,9 @@ import (
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/std/algebra/native/sw_bls12377"
-	"github.com/consensys/gnark/std/hash/sha2"
-	"github.com/consensys/gnark/std/lookup/logderivlookup"
 	"github.com/consensys/gnark/std/math/emulated"
-	"github.com/consensys/gnark/std/math/uints"
+
+	"github.com/Hpgbao2204/zk-eudr/circuits/gad"
 	stdgroth16 "github.com/consensys/gnark/std/recursion/groth16"
 )
 
@@ -99,34 +98,54 @@ func cloneWit(w Wit) Wit {
 	return Wit{Public: append([]emulated.Element[fr]{}, w.Public...)}
 }
 
-// native turns an emulated BLS12-377 scalar into its canonical native value.
-func native(api frontend.API, f *emulated.Field[fr], x *emulated.Element[fr]) frontend.Variable {
-	r := f.ReduceStrict(x)
+// native turns an emulated BLS12-377 scalar of an inner public witness into
+// its native value and asserts the representation is canonical (each limb
+// below 2^64, value below the BLS12-377 scalar modulus). It uses no emulated
+// arithmetic, whose deferred range checks would add a commitment.
+func native(api frontend.API, x *emulated.Element[fr]) frontend.Variable {
 	var acc frontend.Variable = 0
-	shift := new(big.Int).Lsh(big.NewInt(1), fr{}.BitsPerLimb())
+	nb := fr{}.BitsPerLimb()
 	m := big.NewInt(1)
-	for _, l := range r.Limbs {
+	for _, l := range x.Limbs {
+		api.ToBinary(l, int(nb))
 		acc = api.Add(acc, api.Mul(l, new(big.Int).Set(m)))
-		m.Mul(m, shift)
+		m.Lsh(m, nb)
 	}
+	rm1 := new(big.Int).Sub(fr{}.Modulus(), big.NewInt(1))
+	api.AssertIsLessOrEqual(acc, rm1)
 	return acc
 }
 
+// plainAPI hides the builder's commitment interface, so that range checks
+// fall back to bit decompositions and the aggregator proof carries no
+// commitment: verifying a commitment inside the BN254 wrap costs ~2.4M
+// constraints, far more than the bit decompositions cost here.
+type plainAPI struct{ frontend.API }
+
+// mux returns xs[idx] for idx in [0, len(xs)) and asserts the range.
+func mux(api frontend.API, idx frontend.Variable, xs []frontend.Variable) frontend.Variable {
+	var r, hit frontend.Variable = 0, 0
+	for i, x := range xs {
+		e := api.IsZero(api.Sub(idx, i))
+		r = api.Add(r, api.Mul(e, x))
+		hit = api.Add(hit, e)
+	}
+	api.AssertIsEqual(hit, 1)
+	return r
+}
+
 // Define implements the aggregation relation.
-func (c *Circuit) Define(api frontend.API) error {
+func (c *Circuit) Define(capi frontend.API) error {
+	api := frontend.API(plainAPI{capi})
 	p := c.P
 	v, err := stdgroth16.NewVerifier[fr, g1, g2, gt](api)
-	if err != nil {
-		return err
-	}
-	f, err := emulated.NewField[fr](api)
 	if err != nil {
 		return err
 	}
 	// ---- batches chain from X start to X end
 	cur := map[int]frontend.Variable{iN1: c.X[iN0], iAcc1: c.X[iAcc0], iVN1: c.X[iVN0], iV1: c.X[iV0], iSt1: c.X[iSt0], iCnt1: c.X[iCnt0], iFl1: c.X[iFl0]}
 	pairs := [][2]int{{iN0, iN1}, {iAcc0, iAcc1}, {iVN0, iVN1}, {iV0, iV1}, {iSt0, iSt1}, {iCnt0, iCnt1}, {iFl0, iFl1}}
-	tCm, tB, tIs := logderivlookup.New(api), logderivlookup.New(api), logderivlookup.New(api)
+	var tCm, tB []frontend.Variable
 	pis := make([]frontend.Variable, 0, p.L*p.B)
 	for j := 0; j < p.L; j++ {
 		a := c.BAct[j]
@@ -141,7 +160,7 @@ func (c *Circuit) Define(api frontend.API) error {
 		api.AssertIsEqual(api.Mul(a, api.Sub(1, ok)), 0)
 		w := make([]frontend.Variable, len(c.BWit[j].Public))
 		for i := range w {
-			w[i] = native(api, f, &c.BWit[j].Public[i])
+			w[i] = native(api, &c.BWit[j].Public[i])
 		}
 		for _, pr := range pairs {
 			api.AssertIsEqual(api.Mul(a, api.Sub(w[pr[0]], cur[pr[1]])), 0)
@@ -151,11 +170,9 @@ func (c *Circuit) Define(api frontend.API) error {
 			api.AssertIsEqual(api.Mul(a, api.Sub(w[k], c.X[k])), 0)
 		}
 		for i := 0; i < p.B; i++ {
-			tCm.Insert(w[NStmt+i])
-			tB.Insert(w[NStmt+p.B+i])
-			is := api.Mul(a, w[NStmt+2*p.B+i])
-			tIs.Insert(is)
-			pis = append(pis, is)
+			tCm = append(tCm, w[NStmt+i])
+			tB = append(tB, w[NStmt+p.B+i])
+			pis = append(pis, api.Mul(a, w[NStmt+2*p.B+i]))
 		}
 	}
 	for _, pr := range pairs {
@@ -180,12 +197,11 @@ func (c *Circuit) Define(api frontend.API) error {
 		api.AssertIsEqual(api.Mul(a, api.Sub(1, ok)), 0)
 		w := make([]frontend.Variable, 5)
 		for i := range w {
-			w[i] = native(api, f, &c.CWit[q].Public[i])
+			w[i] = native(api, &c.CWit[q].Public[i])
 		}
-		got := tCm.Lookup(c.CTo[q])
-		api.AssertIsEqual(api.Mul(a, api.Sub(w[0], got[0])), 0)
-		api.AssertIsEqual(api.Mul(a, api.Sub(w[4], tB.Lookup(c.CTo[q])[0])), 0)
-		api.AssertIsEqual(api.Mul(a, api.Sub(1, tIs.Lookup(c.CTo[q])[0])), 0)
+		api.AssertIsEqual(api.Mul(a, api.Sub(w[0], mux(api, c.CTo[q], tCm))), 0)
+		api.AssertIsEqual(api.Mul(a, api.Sub(w[4], mux(api, c.CTo[q], tB))), 0)
+		api.AssertIsEqual(api.Mul(a, api.Sub(1, mux(api, c.CTo[q], pis))), 0)
 		api.AssertIsEqual(api.Mul(a, api.Sub(w[1], c.X[iNu])), 0)
 		api.AssertIsEqual(api.Mul(a, api.Sub(w[2], c.X[iRmap])), 0)
 		api.AssertIsEqual(api.Mul(a, api.Sub(w[3], c.X[iRreg])), 0)
@@ -198,27 +214,22 @@ func (c *Circuit) Define(api frontend.API) error {
 		api.AssertIsEqual(cover[i], pis[i])
 	}
 	// ---- HX = sha256(x_e as 32-byte big-endian words) mod 2^248
-	u, err := uints.New[uints.U32](api)
-	if err != nil {
-		return err
-	}
-	h, err := sha2.New(api)
-	if err != nil {
-		return err
-	}
+	var msg []frontend.Variable
 	for _, x := range c.X {
 		bits := api.ToBinary(x, 256)
-		var bs []uints.U8
-		for k := 31; k >= 0; k-- {
-			bs = append(bs, u.ByteValueOf(api.FromBinary(bits[8*k:8*k+8]...)))
+		for k := 255; k >= 0; k-- {
+			msg = append(msg, bits[k])
 		}
-		h.Write(bs)
 	}
-	d := h.Sum()
-	var acc frontend.Variable = 0
-	for k := 1; k < 32; k++ {
-		acc = api.Add(api.Mul(acc, 256), u.Value(d[k]))
-	}
-	api.AssertIsEqual(acc, c.HX)
+	d := (&gad.G{API: api}).SHA256(msg)
+	api.AssertIsEqual(api.FromBinary(reverse(d[8:])...), c.HX)
 	return nil
+}
+
+func reverse(b []frontend.Variable) []frontend.Variable {
+	r := make([]frontend.Variable, len(b))
+	for i := range b {
+		r[len(b)-1-i] = b[i]
+	}
+	return r
 }

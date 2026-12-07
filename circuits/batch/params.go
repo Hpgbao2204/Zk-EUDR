@@ -21,6 +21,14 @@ type Params struct {
 	DV    int     // verdict tree depth
 	DR    int     // registry depth
 	Gamma []int64 // conversion factors in per mille, fixed in the relation
+	Abl   Ablation
+}
+
+// Ablation switches off parts of the relation (RQ3 only).
+type Ablation struct {
+	NoLCEA  bool // the log tree is not bound: the operator picks the records
+	NoState bool // state accesses are not bound to the state root
+	NoC2    bool // a harvest without a cached plot verdict passes
 }
 
 // Default parameters.

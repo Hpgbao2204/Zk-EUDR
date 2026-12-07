@@ -12,3 +12,17 @@ results/
 *.shx
 *.prj
 bin/
+contracts/out/
+contracts/cache/
+contracts/lib/
+contracts/src/generated/
+contracts/fixtures/
+build/
+_to_delete/
+/aggsize
+/epoch
+/rq3
+/rq1
+/synth
+/provebench
+/chaincode/chaincode
