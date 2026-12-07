@@ -69,9 +69,12 @@ def main():
     ap.add_argument("--loss", nargs="+", required=True)
     ap.add_argument("--car", nargs="+", required=True)
     ap.add_argument("--ver", type=int, default=1)
+    ap.add_argument("--ntiles", type=int, default=44,
+                    help="crop or pad the map to ntiles x ntiles tiles (the shape the circuits are compiled for)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-vertices", type=int, default=4096)
     a = ap.parse_args()
+    a.size = float(a.size)
     if a.auto:
         a.lon0, a.lat0 = pick_box(a.car, a.gfc + a.loss, a.size)
         print(f"auto box: lon0={a.lon0} lat0={a.lat0}")
@@ -81,8 +84,10 @@ def main():
     gfc, gtr, crs = load_merged(a.gfc, bounds)
     pitch = gtr.a
     assert abs(gtr.e + pitch) < 1e-12, "GFC grid must be square, north-up"
+    n = a.ntiles * T
+    gfc = gfc[:n, :n]
     H, W = gfc.shape
-    ntx, nty = math.ceil(W / T), math.ceil(H / T)
+    ntx = nty = a.ntiles
     F = np.zeros((nty * T, ntx * T), dtype=np.uint8)
     F[:H, :W] = (gfc == 1)
 
@@ -92,7 +97,7 @@ def main():
     reproject(source=loss, destination=Lg, src_transform=ltr, src_crs=lcrs,
               dst_transform=gtr, dst_crs=crs, resampling=Resampling.nearest)
     L = np.zeros_like(F)
-    L[:H, :W] = (Lg >= 21)
+    L[:H, :W] = (Lg[:H, :W] >= 21)
 
     import os
     os.makedirs(a.out, exist_ok=True)

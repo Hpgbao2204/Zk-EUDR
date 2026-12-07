@@ -38,11 +38,13 @@ test)
   time go test ./... ; (cd chaincode && time go test ./...); (cd fabapp && go build ./... && echo fabapp ok)
   (cd contracts && { [ -d lib/forge-std ] || forge install foundry-rs/forge-std --no-git; } && forge test -vv) ;;
 areas)
+  # GFC2020 V4 has 12000 cells per degree; 0.93867 deg = 11264 cells = 44 tiles of 256,
+  # the map shape the CellCover classes are compiled for (map tree depth 19)
   go run ./cmd/synth -out "$AREAS/synth" -n 2000
   for s in ro to es; do
     [ -f "$RAW/car/sicar_imoveis_$s.shp" ] || continue
     $PY scripts/prep_area.py --auto --gfc "$RAW"/gfc2020/*.tif --loss "$RAW"/hansen/*lossyear*.tif \
-      --car "$RAW/car/sicar_imoveis_$s.shp" --out "$AREAS/$s"
+      --car "$RAW/car/sicar_imoveis_$s.shp" --size 0.9386666667 --out "$AREAS/$s"
   done ;;
 rq1)
   for a in "$AREAS"/*/; do n=$(basename "$a"); go run ./cmd/rq1 -area "$a" -name "$n" -out "results/rq1_$n.csv"; done ;;

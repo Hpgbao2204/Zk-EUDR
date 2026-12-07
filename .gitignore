@@ -1,7 +1,7 @@
 # data, keys and results stay on the evaluation host
-data/
-keys/
-results/
+/data/
+/keys/
+/results/
 *.pk
 *.vk
 *.ccs
