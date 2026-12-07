@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Runbook for the ZK-EUDR experiments in WSL. Run one stage at a time:
+#   scripts/run_all.sh <stage>
+# Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
+# Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DATA=$(cd "$ROOT/../data" && pwd)
+RAW=$DATA/raw
+AREAS=$DATA/areas
+cd "$ROOT"
+mkdir -p results/logs keys "$AREAS"
+stage=${1:?stage}
+log=results/logs/$stage.log
+exec > >(tee -a "$log") 2>&1
+echo "=== $stage $(date -Is) on $(nproc) cpus, $(free -g | awk '/Mem/{print $2}') GB"
+PY=$ROOT/env/py/bin/python
+best_area() { # the real area with most plots, else synth
+  local best=synth n=0
+  for a in ro to es; do
+    [ -f "$AREAS/$a/plots.jsonl" ] || continue
+    m=$(wc -l < "$AREAS/$a/plots.jsonl"); [ "$m" -gt "$n" ] && best=$a && n=$m
+  done
+  echo "$AREAS/$best"
+}
+case $stage in
+check)
+  go version; docker version --format '{{.Server.Version}}' && docker run --rm hello-world | head -2
+  forge --version; anvil --version | head -1
+  ls tools/fabric-samples/bin; ls tools/fabric-samples/test-network/network.sh
+  ls "$RAW"/car "$RAW"/gfc2020 "$RAW"/hansen | head -40
+  $PY -c "import geopandas, rasterio; print('python ok')" || echo "python env missing: run stage pyenv"
+  df -h "$ROOT" | tail -1 ;;
+pyenv)
+  rm -rf env/py.broken; [ -d env/py ] && mv env/py env/py.broken
+  python3 -m venv env/py && env/py/bin/pip install -q geopandas shapely pyproj rasterio numpy pandas pyogrio && echo "python env ready" ;;
+test)
+  time go test ./... ; (cd chaincode && time go test ./...); (cd fabapp && go build ./... && echo fabapp ok)
+  (cd contracts && { [ -d lib/forge-std ] || forge install foundry-rs/forge-std --no-git; } && forge test -vv) ;;
+areas)
+  go run ./cmd/synth -out "$AREAS/synth" -n 2000
+  for s in ro to es; do
+    [ -f "$RAW/car/sicar_imoveis_$s.shp" ] || continue
+    $PY scripts/prep_area.py --auto --gfc "$RAW"/gfc2020/*.tif --loss "$RAW"/hansen/*lossyear*.tif \
+      --car "$RAW/car/sicar_imoveis_$s.shp" --out "$AREAS/$s"
+  done ;;
+rq1)
+  for a in "$AREAS"/*/; do n=$(basename "$a"); go run ./cmd/rq1 -area "$a" -name "$n" -out "results/rq1_$n.csv"; done ;;
+rq3)
+  go run ./cmd/rq3 -out results/rq3_attacks.csv ;;
+rq2keys)   # long: compiles and sets up Groth16 and PLONK keys for classes 0-3
+  go build -o bin/provebench ./cmd/provebench
+  for c in 0 1 2 3; do for be in groth16 plonk; do
+    /usr/bin/time -v bin/provebench -mode setup -class $c -backend $be -keys keys -out results/setup.csv 2>&1 | grep -E "setup|Maximum resident|Elapsed|Killed|error"
+  done; done ;;
+rq2d1)
+  A=$(best_area); go build -o bin/provebench ./cmd/provebench
+  for c in 0 1 2 3; do
+    bin/provebench -mode witness -class $c -area "$A" -n 20 -keys keys
+    for be in groth16 plonk; do bin/provebench -mode prove -class $c -backend $be -keys keys -area "$(basename "$A")" -label D1 -out "results/rq2_$(basename "$A").csv"; done
+  done ;;
+rq2docker)
+  A=$(best_area); scripts/rq2.sh "$A" 20 "0 1 2 3" ;;
+epoch)     # long: batch, BW6 aggregator and BN254 wrap keys (wrap ~5.9M constraints)
+  A=$(best_area)
+  /usr/bin/time -v go run ./cmd/epoch -mode setup -b 8 -l 4 -q 8 -classes 0,1 -sol contracts/src/generated -out results/rq4_setup.csv 2>&1 | grep -vE "DBG"
+  go run ./cmd/epoch -mode run -b 8 -l 4 -q 8 -classes 0,1 -area "$A" -m 2 -calldata contracts/fixtures -out results/rq4_epochs.csv 2>&1 | grep -v DBG
+  (cd contracts && forge test -vv) ;;
+rq4)
+  A=$(best_area); scripts/rq4.sh "$ROOT/tools/fabric-samples/test-network" "$A" 5 3m 8 4 8 ;;
+*) echo "unknown stage"; exit 1 ;;
+esac
+echo "=== $stage done $(date -Is)"

@@ -33,10 +33,37 @@ def load_merged(paths, bounds):
         s.close()
     return arr[0], tr, crs
 
+def pick_box(car_paths, raster_paths, size):
+    """Whole-degree box (west edge, north edge) with the most CAR polygons whose
+    centroid lies inside it, among boxes fully covered by every raster product."""
+    gfc_b = [rasterio.open(p).bounds for p in raster_paths]
+    def covered(lon0, lat0):
+        # every corner of the box inside some GFC tile and some loss tile
+        need = [(lon0 + dx, lat0 - dy) for dx in (0.001, size - 0.001) for dy in (0.001, size - 0.001)]
+        gfc = [b for p, b in zip(raster_paths, gfc_b) if "GFC2020" in p]
+        los = [b for p, b in zip(raster_paths, gfc_b) if "GFC2020" not in p]
+        ok = lambda bs: all(any(b.left <= x <= b.right and b.bottom <= y <= b.top for b in bs) for x, y in need)
+        return ok(gfc) and ok(los)
+    counts = {}
+    for p in car_paths:
+        g = gpd.read_file(p)
+        g = g.to_crs("EPSG:4326")
+        c = g.geometry.representative_point()
+        for x, y in zip(c.x, c.y):
+            k = (math.floor(x), math.ceil(y))
+            counts[k] = counts.get(k, 0) + 1
+    for (lon0, lat0), n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        if covered(lon0, lat0):
+            print(f"auto box has {n} CAR plots by centroid")
+            return float(lon0), float(lat0)
+    raise SystemExit("no whole-degree box with CAR plots is covered by the rasters")
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lon0", type=float, required=True, help="west edge, degrees")
-    ap.add_argument("--lat0", type=float, required=True, help="north edge, degrees")
+    ap.add_argument("--lon0", type=float, help="west edge, degrees")
+    ap.add_argument("--lat0", type=float, help="north edge, degrees")
+    ap.add_argument("--auto", action="store_true",
+                    help="pick the whole-degree box with the most CAR plots that the GFC and loss tiles cover")
     ap.add_argument("--size", type=float, default=1.0)
     ap.add_argument("--gfc", nargs="+", required=True)
     ap.add_argument("--loss", nargs="+", required=True)
@@ -45,6 +72,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-vertices", type=int, default=4096)
     a = ap.parse_args()
+    if a.auto:
+        a.lon0, a.lat0 = pick_box(a.car, a.gfc + a.loss, a.size)
+        print(f"auto box: lon0={a.lon0} lat0={a.lat0}")
     lon0, lat0, size = a.lon0, a.lat0, a.size
     bounds = (lon0, lat0 - size, lon0 + size, lat0)
 

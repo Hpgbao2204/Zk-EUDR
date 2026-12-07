@@ -65,6 +65,10 @@ func main() {
 	}
 	switch *mode {
 	case "setup":
+		if _, err := os.Stat(filepath.Join(kd, *be+".pk")); err == nil {
+			log.Printf("%s %s: keys exist, skipping setup", p.Name(), *be)
+			return
+		}
 		setup(p, kd, *be, *label, *out)
 	case "witness":
 		wit(p, *ci, *area, *wdir, *n, geom.Policy{Kappa: *kappa, KappaL: *kappaL})
