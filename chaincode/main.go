@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"os"
 	"strconv"
 
 	"github.com/consensys/gnark-crypto/ecc"
@@ -19,6 +20,7 @@ import (
 	"github.com/consensys/gnark/backend/groth16"
 	"github.com/consensys/gnark/backend/witness"
 	stdgroth16 "github.com/consensys/gnark/std/recursion/groth16"
+	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 
 	"github.com/Hpgbao2204/zk-eudr/circuits/batch"
@@ -271,6 +273,20 @@ func main() {
 	cc, err := contractapi.NewChaincode(&Contract{})
 	if err != nil {
 		panic(err)
+	}
+	// chaincode as a service (test-network deployCCAAS): the peer dials this
+	// server instead of building the chaincode image itself
+	if addr := os.Getenv("CHAINCODE_SERVER_ADDRESS"); addr != "" {
+		srv := &shim.ChaincodeServer{
+			CCID:     os.Getenv("CHAINCODE_ID"),
+			Address:  addr,
+			CC:       cc,
+			TLSProps: shim.TLSProperties{Disabled: true},
+		}
+		if err := srv.Start(); err != nil {
+			panic(err)
+		}
+		return
 	}
 	if err := cc.Start(); err != nil {
 		panic(err)

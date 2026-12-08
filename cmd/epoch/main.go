@@ -173,6 +173,13 @@ func setup() {
 	if *noWrap {
 		return
 	}
+	sol := filepath.Join(*soldir, "EpochVerifier.sol")
+	if keys.Exists(wd) {
+		if _, err := os.Stat(sol); err == nil {
+			log.Printf("wrap keys exist in %s, skipping setup", wd)
+			return
+		}
+	}
 	t := time.Now()
 	fv, err := stdgroth16.ValueOfVerifyingKeyFixed[sw_bw6761.G1Affine, sw_bw6761.G2Affine, sw_bw6761.GTEl](avk)
 	must(err)
@@ -182,7 +189,7 @@ func setup() {
 	must(keys.SaveGroth16(wd, &keys.Groth16{CS: wcs, PK: wpk, VK: wvk}))
 	row("setup-wrap", wcs.GetNbConstraints(), bench.Ms(t), "")
 	must(os.MkdirAll(*soldir, 0o755))
-	f, err := os.Create(filepath.Join(*soldir, "EpochVerifier.sol"))
+	f, err := os.Create(sol)
 	must(err)
 	defer f.Close()
 	must(wvk.ExportSolidity(f, solidity.WithHashToFieldFunction(sha3.NewLegacyKeccak256())))

@@ -70,35 +70,40 @@ contract EpochSettlementTest is Test {
     function testRejectGapOrOverlap() public {
         uint256[17] memory x = stmt();
         x[0] = 1;
+        bytes[] memory sigs = sign(1, 500, 10, 111, 3);
         vm.expectRevert(abi.encodeWithSelector(EpochSettlement.StaleStart.selector, 0));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 3));
+        s.submitEpoch(x, 500, hex"", sigs);
     }
 
     // T: state rollback (start from an older state root)
     function testRejectStaleState() public {
         uint256[17] memory x = stmt();
         x[8] = 99;
+        bytes[] memory sigs = sign(1, 500, 10, 111, 3);
         vm.expectRevert(abi.encodeWithSelector(EpochSettlement.StaleStart.selector, 8));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 3));
+        s.submitEpoch(x, 500, hex"", sigs);
     }
 
     // T: proof against an outdated map or registry
     function testRejectStaleMap() public {
         uint256[17] memory x = stmt();
         s.setMap(31, 32);
+        bytes[] memory sigs = sign(1, 500, 10, 111, 3);
         vm.expectRevert(abi.encodeWithSelector(EpochSettlement.StaleRoot.selector, 14));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 3));
+        s.submitEpoch(x, 500, hex"", sigs);
     }
 
     // T: operator omits records (log root not signed by a quorum)
     function testRejectWithoutQuorum() public {
         uint256[17] memory x = stmt();
+        bytes[] memory sigs = sign(1, 500, 10, 111, 2);
         vm.expectRevert(abi.encodeWithSelector(EpochSettlement.NoQuorum.selector, 2, 3));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 2));
+        s.submitEpoch(x, 500, hex"", sigs);
         // signatures on a different log root do not count
         x[3] = 112;
+        sigs = sign(1, 500, 10, 111, 3);
         vm.expectRevert(abi.encodeWithSelector(EpochSettlement.NoQuorum.selector, 0, 3));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 3));
+        s.submitEpoch(x, 500, hex"", sigs);
     }
 
     // duplicated signatures do not count twice
@@ -116,8 +121,9 @@ contract EpochSettlementTest is Test {
         uint256[17] memory x = stmt();
         v.setExpect(s.statementHash(x));
         x[13] = 1; // under-report flagged records
+        bytes[] memory sigs = sign(1, 500, 10, 111, 3);
         vm.expectRevert(bytes("proof"));
-        s.submitEpoch(x, 500, hex"", sign(1, 500, 10, 111, 3));
+        s.submitEpoch(x, 500, hex"", sigs);
     }
 }
 
