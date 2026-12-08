@@ -13,6 +13,8 @@ sed -i 's#=> ../#=> ./zkeudr#' "$ROOT/build/cc/go.mod"
 (cd "$ROOT/build/cc" && go mod vendor)
 cd "$TN"
 ./network.sh down || true
+# network.sh down leaves the chaincode-as-a-service containers running
+docker rm -f peer0org1_zkeudr_ccaas peer0org2_zkeudr_ccaas >/dev/null 2>&1 || true
 ./network.sh up createChannel -c eudr -ca
 # chaincode as a service: the peer's own docker build of Go chaincode fails on
 # Docker 29 (fabric discussion 5386) and its ccenv image is older than Go 1.26
