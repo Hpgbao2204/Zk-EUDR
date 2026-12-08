@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/csv"
 	"flag"
 	"fmt"
@@ -65,7 +66,10 @@ func main() {
 	}
 	switch *mode {
 	case "setup":
-		if _, err := os.Stat(filepath.Join(kd, *be+".pk")); err == nil {
+		// skip only when the whole key set is there (an interrupted setup leaves pk without vk)
+		_, e1 := os.Stat(filepath.Join(kd, *be+".pk"))
+		_, e2 := os.Stat(filepath.Join(kd, *be+".vk"))
+		if e1 == nil && e2 == nil {
 			log.Printf("%s %s: keys exist, skipping setup", p.Name(), *be)
 			return
 		}
@@ -215,7 +219,9 @@ func load(path string, v io.ReaderFrom) {
 		log.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := v.ReadFrom(f); err != nil {
+	// buffered: the decoders issue many small reads, which are very slow on
+	// a Windows drive mounted in WSL (/mnt/d) or a Docker bind mount
+	if _, err := v.ReadFrom(bufio.NewReaderSize(f, 4<<20)); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -230,7 +236,7 @@ func loadRaw(path string, v unsafeReader) {
 		log.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := v.UnsafeReadFrom(f); err != nil {
+	if _, err := v.UnsafeReadFrom(bufio.NewReaderSize(f, 4<<20)); err != nil {
 		log.Fatal(err)
 	}
 }

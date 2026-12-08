@@ -28,12 +28,14 @@ for c in $CLASSES; do
     "$ROOT/bin/provebench" -mode prove -class "$c" -backend "$be" -keys "$KEYS" -area "$A" -label D1 -out "$OUT" || true
     for d in "${DEVICES[@]}"; do
       read -r name cpus mem <<<"$d"
-      # OOM kill (exit 137) is a result: the row is written as oom.
+      # OOM kill (exit 137) is a result: the row is written as oom; other failures as fail.
+      rc=0
       docker run --rm --cpus="$cpus" --memory="$mem" --memory-swap="$mem" \
         -v "$KEYS":/keys:ro -v "$ROOT/results":/results \
         zkeudr-device -mode prove -class "$c" -backend "$be" -keys /keys -area "$A" \
-        -label "$name" -out "/results/$(basename "$OUT")" \
-        || echo "$name,oom,class$c,$be,,,,,$cpus," >> "$OUT"
+        -label "$name" -out "/results/$(basename "$OUT")" || rc=$?
+      if [ "$rc" = 137 ]; then echo "$name,oom,class$c,$be,,,,,$cpus," >> "$OUT"
+      elif [ "$rc" != 0 ]; then echo "$name,fail$rc,class$c,$be,,,,,$cpus," >> "$OUT"; fi
     done
   done
 done
