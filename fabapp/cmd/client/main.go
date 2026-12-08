@@ -189,8 +189,9 @@ func path(reg *p2.Tree, i int) []string {
 }
 
 type harvest struct {
-	nf fr.Element
-	w  int64
+	nf   fr.Element
+	w    int64
+	busy bool // an uncommitted lot spends it
 }
 
 func load(dir, tn, peer, channel, ccName, label, out string, rate float64, dur time.Duration, seed int64, conc int) {
@@ -218,7 +219,10 @@ func load(dir, tn, peer, channel, ccName, label, out string, rate float64, dur t
 	}
 	sem := make(chan struct{}, conc)
 	var wg sync.WaitGroup
-	submit := func(fn, kind string, js []byte) {
+	submit := func(fn, kind string, js []byte, done func(ok bool)) {
+		if done == nil {
+			done = func(bool) {}
+		}
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {
@@ -229,6 +233,7 @@ func load(dir, tn, peer, channel, ccName, label, out string, rate float64, dur t
 			if err != nil {
 				log.Printf("%s endorse: %v", kind, err)
 				rec(kind, t0, te, 0, false, 0)
+				done(false)
 				return
 			}
 			st, err := commit.Status()
@@ -238,26 +243,52 @@ func load(dir, tn, peer, channel, ccName, label, out string, rate float64, dur t
 				blk = st.BlockNumber
 			}
 			rec(kind, t0, te, time.Since(t0), ok, blk)
+			if !ok {
+				log.Printf("%s commit: status %v err %v", kind, st, err)
+			}
+			done(ok)
 		}()
 	}
 	// plot verdicts first
 	pf, err := os.ReadFile(filepath.Join(dir, "plots.jsonl"))
 	must(err)
 	for _, line := range bytes.Split(bytes.TrimSpace(pf), []byte("\n")) {
-		submit("PlotVerdict", "plot", line)
+		submit("PlotVerdict", "plot", line, nil)
 	}
 	wg.Wait()
-	// Poisson stream of harvests (2/3) and lots (1/3)
-	var hs []harvest
+	// Poisson stream of harvests (2/3) and lots (1/3). Like a real cooperative
+	// or trader, a client does not submit a second record that touches the
+	// same ledger keys (plot capacity, harvest residual) before the first one
+	// commits, and lots spend only committed harvests.
+	var hs []*harvest
 	var hmu sync.Mutex
+	busyPlot := map[int]bool{}
 	end := time.Now().Add(dur)
 	for time.Now().Before(end) {
 		time.Sleep(time.Duration(rng.ExpFloat64() / rate * float64(time.Second)))
 		hmu.Lock()
-		nh := len(hs)
+		var free []*harvest
+		for _, h := range hs {
+			if !h.busy && h.w/16 > 0 {
+				free = append(free, h)
+			}
+		}
 		hmu.Unlock()
-		if nh < 4 || rng.Intn(3) > 0 {
-			i := rng.Intn(len(w.Plots))
+		if len(free) < 4 || rng.Intn(3) > 0 {
+			hmu.Lock()
+			var idle []int
+			for i := range w.Plots {
+				if !busyPlot[i] {
+					idle = append(idle, i)
+				}
+			}
+			if len(idle) == 0 {
+				hmu.Unlock()
+				continue
+			}
+			i := idle[rng.Intn(len(idle))]
+			busyPlot[i] = true
+			hmu.Unlock()
 			p := w.Plots[i]
 			cm, _ := wire.P(p.Cm)
 			r := &batch.Record{Kind: batch.KindHarvest, Cm: cm, W: 100 + rng.Int63n(900), Season: 2026, Cap: 1 << 40,
@@ -266,38 +297,55 @@ func load(dir, tn, peer, channel, ccName, label, out string, rate float64, dur t
 			wr := wire.FromBatch(r)
 			wr.RegPath = path(reg, p.RegIdx)
 			js, _ := json.Marshal(wr)
-			hmu.Lock()
-			hs = append(hs, harvest{bp.Nf(r), r.W})
-			hmu.Unlock()
-			submit("Harvest", "harvest", js)
+			h := &harvest{nf: bp.Nf(r), w: r.W}
+			submit("Harvest", "harvest", js, func(ok bool) {
+				hmu.Lock()
+				busyPlot[i] = false
+				hmu.Unlock()
+				if ok {
+					// the gateway reports commit on its own peer; give the
+					// other org's peer time to commit the block too
+					time.AfterFunc(2*time.Second, func() {
+						hmu.Lock()
+						hs = append(hs, h)
+						hmu.Unlock()
+					})
+				}
+			})
 			continue
 		}
-		// lots draw only from harvests submitted at least 5 s ago would be more
-		// realistic; failed endorsements of too-early lots are recorded as such
 		var in []batch.Input
+		var used []*harvest
+		var spent []int64
 		var sum int64
 		hmu.Lock()
-		for t := 0; t < 1+rng.Intn(bp.M); t++ {
-			h := &hs[rng.Intn(len(hs)/2+1)]
+		rng.Shuffle(len(free), func(a, b int) { free[a], free[b] = free[b], free[a] })
+		for t := 0; t < 1+rng.Intn(bp.M) && t < len(free); t++ {
+			h := free[t]
 			q := h.w / 16
-			if q == 0 {
-				continue
-			}
 			h.w -= 4 * q
+			h.busy = true
 			in = append(in, batch.Input{Nf: h.nf, Q: 4 * q, Gamma: 3})
+			used, spent = append(used, h), append(spent, 4*q)
 			sum += q
 		}
 		hmu.Unlock()
-		if len(in) == 0 {
-			continue
-		}
 		r := &batch.Record{Kind: batch.KindLot, Dds: p2.E(rng.Int63()), In: in, QLot: sum,
 			Ts: []int64{time.Now().Unix() - 3, time.Now().Unix()}, Signer: trader, RegIdx: w.TraderIdx}
 		r.Sig = trader.Sign(bp.Hash(r, nu))
 		wr := wire.FromBatch(r)
 		wr.RegPath = path(reg, w.TraderIdx)
 		js, _ := json.Marshal(wr)
-		submit("Lot", "lot", js)
+		submit("Lot", "lot", js, func(ok bool) {
+			hmu.Lock()
+			for k, h := range used {
+				h.busy = false
+				if !ok {
+					h.w += spent[k]
+				}
+			}
+			hmu.Unlock()
+		})
 	}
 	wg.Wait()
 	cw.Flush()
