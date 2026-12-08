@@ -485,10 +485,10 @@ func fromLog(logPath, ckPath, worldPath string, e int) {
 	st := batch.NewState(batch.Default(*B), nu, rmap, nil)
 	st.RegRoot = rreg
 	start := uint64(0)
+	// replay earlier epochs (already settled) to rebuild the state
 	for k := 0; k < e-1; k++ {
-		for j := 0; j < *L; j++ {
-			lo, hi := min(start+uint64(j**B), ends[k]), min(start+uint64((j+1)**B), ends[k])
-			_, _, _, err := st.Batch(recs[lo:hi])
+		for lo := start; lo < ends[k]; lo += uint64(*B) {
+			_, _, _, err := st.Batch(recs[lo:min(lo+uint64(*B), ends[k])])
 			must(err)
 		}
 		start = ends[k]

@@ -13,7 +13,7 @@ scripts/fabric.sh "$TN"
 NU=$(python3 -c "import json;print(json.load(open('$RUN/world.json'))['Nu'])")
 # three checkpoint signers (local test keys)
 SIGNERS=$(python3 -c "import os;print(''.join(os.urandom(32).hex() for _ in range(3)))")
-(cd fabapp && go run ./cmd/listener -tn "$TN" -log "$RUN/log.jsonl" -ck "$RUN/checkpoints.jsonl" -nu "$NU" -signers "$SIGNERS" -blocks 20) &
+(cd fabapp && go run ./cmd/listener -tn "$TN" -log "$RUN/log.jsonl" -ck "$RUN/checkpoints.jsonl" -nu "$NU" -signers "$SIGNERS" -blocks 20 -maxrec $((L*B)) -maxplots "$Q") &
 LPID=$!
 (cd fabapp && go run ./cmd/client -mode load -tn "$TN" -world "$RUN" -rate "$RATE" -dur "$DUR" -out "$ROOT/results/rq4_latency_r${RATE}.csv")
 sleep 30; kill $LPID || true

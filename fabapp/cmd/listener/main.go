@@ -77,7 +77,9 @@ func main() {
 	ccName := flag.String("cc", "zkeudr", "chaincode name")
 	logPath := flag.String("log", "data/run/log.jsonl", "registration log (append)")
 	ckPath := flag.String("ck", "data/run/checkpoints.jsonl", "checkpoints (append)")
-	every := flag.Uint64("blocks", 10, "blocks per epoch")
+	every := flag.Uint64("blocks", 10, "blocks per epoch (at most)")
+	maxRec := flag.Int("maxrec", 0, "records per epoch at most (L*B of the aggregator; 0 = no limit)")
+	maxPlots := flag.Int("maxplots", 0, "plot records per epoch at most (Q of the aggregator; 0 = no limit)")
 	signerHex := flag.String("signers", "", "comma-free list of 32-byte hex secp256k1 keys, concatenated")
 	chainID := flag.Uint64("chainid", 31337, "settlement chain id")
 	contract := flag.String("contract", "", "settlement contract address (hex)")
@@ -130,9 +132,49 @@ func main() {
 		cw.Flush()
 		log.Printf("checkpoint e=%d h=%d N=%d", epoch, h, tree.N)
 	}
+	// Records are buffered per block: an epoch ends at a block boundary, before
+	// the block that would exceed the aggregator capacity, or every -blocks blocks.
+	type item struct {
+		e Entry
+		r *batch.Record
+	}
+	var buf []item
+	var cur, flushed uint64
+	since, plots := 0, 0
+	flush := func() {
+		if len(buf) == 0 {
+			return
+		}
+		np := 0
+		for _, it := range buf {
+			if it.r.Kind == batch.KindPlot {
+				np++
+			}
+		}
+		if since > 0 && ((*maxRec > 0 && since+len(buf) > *maxRec) || (*maxPlots > 0 && plots+np > *maxPlots)) {
+			sign(flushed)
+			since, plots = 0, 0
+		}
+		for _, it := range buf {
+			it.e.N = tree.N
+			tree.Append(bp.Hash(it.r, nu))
+			b, _ := json.Marshal(it.e)
+			lw.Write(append(b, '\n'))
+		}
+		lw.Flush()
+		since += len(buf)
+		plots += np
+		flushed = cur
+		buf = buf[:0]
+	}
 	for ev := range events {
-		if ev.BlockNumber/(*every) > lastBlock/(*every) && tree.N > 0 {
-			sign(ev.BlockNumber/(*every)*(*every) - 1)
+		if ev.BlockNumber != cur {
+			flush()
+			cur = ev.BlockNumber
+			if since > 0 && cur/(*every) > flushed/(*every) {
+				sign(flushed)
+				since, plots = 0, 0
+			}
 		}
 		lastBlock = ev.BlockNumber
 		if ev.EventName != "rec" {
@@ -148,12 +190,9 @@ func main() {
 			log.Printf("skip tx %s: %v", ev.TransactionID, err)
 			continue
 		}
-		e := Entry{N: tree.N, Block: ev.BlockNumber, Tx: ev.TransactionID, T: time.Now().UnixMilli(), Rec: w}
-		tree.Append(bp.Hash(r, nu))
-		b, _ := json.Marshal(e)
-		lw.Write(append(b, '\n'))
-		lw.Flush()
+		buf = append(buf, item{Entry{Block: ev.BlockNumber, Tx: ev.TransactionID, T: time.Now().UnixMilli(), Rec: w}, r})
 	}
+	_ = lastBlock
 }
 
 func trim(s string) string {
