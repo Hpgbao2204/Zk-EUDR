@@ -10,7 +10,8 @@ N=${2:-20}
 CLASSES=${3:-"0 1 2 3"}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KEYS=$ROOT/keys
-OUT=$ROOT/results/rq2_$(basename "$AREA").csv
+OUT=${RQ2_OUT:-$ROOT/results/rq2_$(basename "$AREA").csv}
+SKIP_D1=${SKIP_D1:-0}   # 1: only the device containers (D1 already measured)
 mkdir -p "$ROOT/bin" "$ROOT/results"
 (cd "$ROOT" && CGO_ENABLED=0 go build -o bin/provebench ./cmd/provebench)
 docker build -q -t zkeudr-device -f "$ROOT/docker/Dockerfile.device" "$ROOT" >/dev/null
@@ -25,12 +26,14 @@ for c in $CLASSES; do
   "$ROOT/bin/provebench" -mode witness -class "$c" -area "$AREA" -n "$N" -keys "$KEYS"
   for be in groth16 plonk; do
     A=$(basename "$AREA")
-    "$ROOT/bin/provebench" -mode prove -class "$c" -backend "$be" -keys "$KEYS" -area "$A" -label D1 -out "$OUT" || true
+    [ "$SKIP_D1" = 1 ] || "$ROOT/bin/provebench" -mode prove -class "$c" -backend "$be" -keys "$KEYS" -area "$A" -label D1 -out "$OUT" || true
     for d in "${DEVICES[@]}"; do
       read -r name cpus mem <<<"$d"
       # OOM kill (exit 137) is a result: the row is written as oom; other failures as fail.
       rc=0
-      docker run --rm --cpus="$cpus" --memory="$mem" --memory-swap="$mem" \
+      # a gateway tells the Go runtime its RAM (90%), so the GC collects before the cgroup kills it
+      gml=$(( ${mem%g} * 1024 * 9 / 10 ))MiB
+      docker run --rm --cpus="$cpus" --memory="$mem" --memory-swap="$mem" -e GOMEMLIMIT="$gml" \
         -v "$KEYS":/keys:ro -v "$ROOT/results":/results \
         zkeudr-device -mode prove -class "$c" -backend "$be" -keys /keys -area "$A" \
         -label "$name" -out "/results/$(basename "$OUT")" || rc=$?
