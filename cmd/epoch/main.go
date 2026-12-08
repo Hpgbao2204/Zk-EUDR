@@ -331,6 +331,9 @@ func run() {
 
 // proveEpoch proves recs (at most L*B, the rest padded) from the current state.
 // cc maps the index of each plot-verdict record in recs to its CellCover proof.
+// dummyCC pads the CellCover slots of an epoch that has no plot records.
+var dummyCC *agg.CC
+
 func proveEpoch(st *batch.State, bk *keys.Groth16, recs []*batch.Record, cc map[int]agg.CC, ad, wd string) {
 	nu, rmap, rreg := st.Nu, st.Rmap, st.RegRoot
 	var err error
@@ -392,7 +395,17 @@ func proveEpoch(st *batch.State, bk *keys.Groth16, recs []*batch.Record, cc map[
 	x[12], x[13], x[14], x[15], x[16] = big.NewInt(s0.Fl), big.NewInt(s1.Fl), bi(nu), bi(rmap), bi(rreg)
 	ak, err := keys.LoadGroth16(ad, ecc.BW6_761, true)
 	must(err)
-	a, err := agg.Assign(agg.Params{L: *L, Q: *Q, B: *B}, x, bproofs, ccs, bproofs[0], ccs[0])
+	// unused CellCover slots need some well-formed proof (inactive, not checked)
+	var dc agg.CC
+	switch {
+	case len(ccs) > 0:
+		dc = ccs[0]
+	case dummyCC != nil:
+		dc = *dummyCC
+	default:
+		log.Fatal("epoch without plot records and no padding CellCover proof")
+	}
+	a, err := agg.Assign(agg.Params{L: *L, Q: *Q, B: *B}, x, bproofs, ccs, bproofs[0], dc)
 	must(err)
 	aw, err := frontend.NewWitness(a, ecc.BW6_761.ScalarField())
 	must(err)
@@ -497,12 +510,8 @@ func fromLog(logPath, ckPath, worldPath string, e int) {
 	if len(cur) > (*L)*(*B) {
 		log.Fatalf("epoch %d has %d records > L*B = %d", e, len(cur), (*L)*(*B))
 	}
-	cc := map[int]agg.CC{}
-	for i := range cur {
-		wr := ws[int(start)+i]
-		if wr.Kind != batch.KindPlot {
-			continue
-		}
+	mk := func(n int) agg.CC {
+		wr := ws[n]
 		raw, err := wire.UnH(wr.Proof)
 		must(err)
 		pr := groth16.NewProof(ecc.BLS12_377)
@@ -510,13 +519,26 @@ func fromLog(logPath, ckPath, worldPath string, e int) {
 		must(err)
 		pub, _ := witness.New(ecc.BLS12_377.ScalarField())
 		ch := make(chan any, 5)
-		for _, v := range []blsfr.Element{cur[i].Cm, nu, rmap, rreg} {
+		for _, v := range []blsfr.Element{recs[n].Cm, nu, rmap, rreg} {
 			ch <- bi(v)
 		}
-		ch <- cur[i].B
+		ch <- recs[n].B
 		close(ch)
 		must(pub.Fill(5, 0, ch))
-		cc[i] = agg.CC{Proof: agg.Proof{Proof: pr, Public: pub}, Class: wr.Class}
+		return agg.CC{Proof: agg.Proof{Proof: pr, Public: pub}, Class: wr.Class}
+	}
+	cc := map[int]agg.CC{}
+	for i := range cur {
+		if ws[int(start)+i].Kind == batch.KindPlot {
+			cc[i] = mk(int(start) + i)
+		}
+	}
+	for n := range ws {
+		if ws[n].Kind == batch.KindPlot {
+			d := mk(n)
+			dummyCC = &d
+			break
+		}
 	}
 	bd, ad, wd := dirs()
 	bk, err := keys.LoadGroth16(bd, ecc.BLS12_377, true)
