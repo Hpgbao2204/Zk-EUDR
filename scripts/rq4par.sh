@@ -21,7 +21,7 @@ SUM=$ROOT/results/rq4_parallel.csv
 # records in epochs 1..NE (from the checkpoints)
 REC=$(python3 -c "
 import json
-n=[json.loads(l)['N'] for l in open('$RUN/checkpoints.jsonl')]
+n=[json.loads(l)['n'] for l in open('$RUN/checkpoints.jsonl')]
 print(n[$NE-1])")
 for cfg in $CONFIGS; do
   P=${cfg%:*}; m=${cfg#*:}
