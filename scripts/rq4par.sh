@@ -28,7 +28,8 @@ for cfg in $CONFIGS; do
   csv=$OUT/P${P}_m${m}.csv; rm -f "$csv"
   echo "=== P=$P m=$m epochs 1..$NE ($REC records)"
   # sample the lowest free memory while the configuration runs
-  ( lo=999; while sleep 2; do f=$(free -m | awk '/Mem/{print $7}'); [ "$f" -lt "$lo" ] && lo=$f && echo "$lo" > "$OUT/.free"; done ) &
+  rm -f "$OUT/.free"
+  ( lo=99999999; while sleep 2; do f=$(free -m | awk '/Mem/{print $7}'); [ "$f" -lt "$lo" ] && lo=$f && echo "$lo" > "$OUT/.free"; done ) &
   MON=$!
   t0=$(date +%s.%N)
   seq 1 "$NE" | xargs -P "$P" -I{} sh -c \
@@ -38,7 +39,7 @@ for cfg in $CONFIGS; do
   t1=$(date +%s.%N)
   kill $MON 2>/dev/null || true
   wall=$(python3 -c "print(f'{$t1-$t0:.1f}')")
-  low=$(cat "$OUT/.free" 2>/dev/null || echo NA)
+  low=$(cat "$OUT/.free" 2>/dev/null || echo -1024)
   python3 -c "print(f'$P,$m,$NE,$REC,$wall,{$REC/$wall:.3f},{$low/1024:.1f}')" | tee -a "$SUM"
 done
 echo "summary in $SUM"
