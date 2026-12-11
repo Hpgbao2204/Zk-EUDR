@@ -2,68 +2,9 @@ package geom
 
 import (
 	"math"
-	"math/big"
 	"math/rand"
 	"testing"
 )
-
-// segMeetsBox: exact test whether segment ab meets the closed box [x0,x1]x[y0,y1].
-func segMeetsBox(a, b Pt, x0, x1, y0, y1 int64) bool {
-	// parametric clipping with rationals t in [0,1]
-	tlo := big.NewRat(0, 1)
-	thi := big.NewRat(1, 1)
-	clip := func(p, q int64) bool { // p*t <= q
-		if p == 0 {
-			return q >= 0
-		}
-		r := big.NewRat(q, p)
-		if p < 0 {
-			if r.Cmp(thi) > 0 {
-				return false
-			}
-			if r.Cmp(tlo) > 0 {
-				tlo = r
-			}
-		} else {
-			if r.Cmp(tlo) < 0 {
-				return false
-			}
-			if r.Cmp(thi) < 0 {
-				thi = r
-			}
-		}
-		return true
-	}
-	dx, dy := b.X-a.X, b.Y-a.Y
-	return clip(-dx, a.X-x0) && clip(dx, x1-a.X) && clip(-dy, a.Y-y0) && clip(dy, y1-a.Y) && tlo.Cmp(thi) <= 0
-}
-
-// strictlyInside: point (2cx/2, 2cy/2) given doubled coords, exact even-odd, false on boundary.
-func strictlyInside(p Poly, cx2, cy2 int64) bool {
-	in := false
-	for k := range p {
-		a, b := p.Edge(k)
-		ax, ay, bx, by := 2*a.X, 2*a.Y, 2*b.X, 2*b.Y
-		// on segment?
-		cr := (bx-ax)*(cy2-ay) - (by-ay)*(cx2-ax)
-		if cr == 0 && min64(ax, bx) <= cx2 && cx2 <= max64(ax, bx) && min64(ay, by) <= cy2 && cy2 <= max64(ay, by) {
-			return false
-		}
-		if (ay <= cy2) != (by <= cy2) {
-			// x of crossing > cx2 ?
-			lhs := new(big.Int).Mul(big.NewInt(bx-ax), big.NewInt(cy2-ay))
-			rhs := new(big.Int).Mul(big.NewInt(cx2-ax), big.NewInt(by-ay))
-			if by-ay > 0 {
-				if lhs.Cmp(rhs) > 0 {
-					in = !in
-				}
-			} else if lhs.Cmp(rhs) < 0 {
-				in = !in
-			}
-		}
-	}
-	return in
-}
 
 func randomPoly(rng *rand.Rand, D int64, cx, cy int64, R float64, n int, snap bool) Poly {
 	p := make(Poly, n)

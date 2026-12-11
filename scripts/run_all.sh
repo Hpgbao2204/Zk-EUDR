@@ -2,6 +2,7 @@
 # Runbook for the ZK-EUDR experiments in WSL. Run one stage at a time:
 #   scripts/run_all.sh <stage>
 # Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
+# Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live
 # Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -70,6 +71,21 @@ epoch)     # long: batch, BW6 aggregator and BN254 wrap keys (wrap ~5.9M constra
   (cd contracts && forge test -vv) ;;
 rq4)
   A=$(best_area); scripts/rq4.sh "$ROOT/tools/fabric-samples/test-network" "$A" 5 3m 8 4 8 ;;
+review)    # minutes: RQ1 checks asked by the review; aggregates only in results/
+  go test ./circuits/cellcover -run 'TestCrossTile' -v -count=1 | tee results/review_tests.txt
+  go test ./circuits/batch -run 'TestHarvestLotAcrossMapUpdate' -v -count=1 | tee -a results/review_tests.txt
+  go test ./circuits/percell ./internal/geom -count=1 | tee -a results/review_tests.txt
+  rm -f results/rq1_check.jsonl results/rq1_gdal.jsonl
+  mkdir -p "$DATA/local"
+  for a in "$AREAS"/*/; do n=$(basename "$a")
+    go run ./cmd/rq1check -area "$a" -name "$n" -sample 300 -out results/rq1_check.jsonl -runs "$DATA/local/runs_$n.jsonl"
+    $PY scripts/rq1_gdal.py "$a" "$DATA/local/runs_$n.jsonl" "$n" results/rq1_gdal.jsonl
+  done
+  go run ./cmd/percellsize -out results/percell.json 2>&1 | grep -v INF
+  $PY scripts/rq1_extra.py --raw "$RAW" --areas "$AREAS" --results results ;;
+rq4live)   # hours: operator proves epochs while the load runs, below / near / above capacity
+  A=$(best_area)
+  for r in 0.2 0.3 0.6; do scripts/rq4live.sh "$ROOT/tools/fabric-samples/test-network" "$A" "$r" 15m 8 4 8; done ;;
 *) echo "unknown stage"; exit 1 ;;
 esac
 echo "=== $stage done $(date -Is)"

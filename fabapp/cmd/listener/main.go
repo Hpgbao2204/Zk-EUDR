@@ -133,7 +133,8 @@ func main() {
 		log.Printf("checkpoint e=%d h=%d N=%d", epoch, h, tree.N)
 	}
 	// Records are buffered per block: an epoch ends at a block boundary, before
-	// the block that would exceed the aggregator capacity, or every -blocks blocks.
+	// the block that would exceed the aggregator capacity, or every -blocks
+	// blocks; a single block that exceeds the capacity is cut between records.
 	type item struct {
 		e Entry
 		r *batch.Record
@@ -156,14 +157,25 @@ func main() {
 			since, plots = 0, 0
 		}
 		for _, it := range buf {
+			// A block larger than the remaining capacity is cut inside the
+			// block: the checkpoint names the log length N, so an epoch may end
+			// between two records of block h.
+			isPlot := 0
+			if it.r.Kind == batch.KindPlot {
+				isPlot = 1
+			}
+			if since > 0 && ((*maxRec > 0 && since+1 > *maxRec) || (*maxPlots > 0 && plots+isPlot > *maxPlots)) {
+				sign(cur)
+				since, plots = 0, 0
+			}
 			it.e.N = tree.N
 			tree.Append(bp.Hash(it.r, nu))
 			b, _ := json.Marshal(it.e)
 			lw.Write(append(b, '\n'))
+			since++
+			plots += isPlot
 		}
 		lw.Flush()
-		since += len(buf)
-		plots += np
 		flushed = cur
 		buf = buf[:0]
 	}
