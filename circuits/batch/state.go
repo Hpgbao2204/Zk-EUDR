@@ -148,9 +148,18 @@ type State struct {
 	// Permissive skips the validity checks the chaincode enforces, so that
 	// attack witnesses can be built (RQ3 only).
 	Permissive bool
-	dummy      *Key
-	dummySig   []byte
+	// SaltKeys, if set, derives the salt of a record's verdict leaf as
+	// zeta = H(k, n) from the key k of the record's signer (by key hash) and
+	// its log position n, so that the signer's cooperative can open its own
+	// verdicts without the operator. Records of other signers get random salts.
+	SaltKeys map[fr.Element]fr.Element
+	dummy    *Key
+	dummySig []byte
 }
+
+// SaltPRF derives the verdict-leaf salt of the record at log position n
+// (1-based) from a cooperative's salt key.
+func SaltPRF(k fr.Element, n int64) fr.Element { return p2.Hash(p2.E(4), k, p2.E(n)) }
 
 // NewState starts an empty log and state.
 func NewState(p Params, nu, rmap fr.Element, reg *p2.Tree) *State {
@@ -342,7 +351,11 @@ func (st *State) Apply(r *Record) (Slot, [3]frontend.Variable, int64, error) {
 		}
 	}
 	var zeta fr.Element
-	zeta.SetRandom()
+	if k, ok := st.SaltKeys[signer.PKH()]; ok && kind != KindPad {
+		zeta = SaltPRF(k, st.Cnt)
+	} else {
+		zeta.SetRandom()
+	}
 	s.Zeta = fe(zeta)
 	vleaf := p2.Hash(p2.E(int64(kind)), p2.Hash(hRec, zeta), p2.E(verdict))
 	s.VerSib = feSlice(st.Ver.Append(vleaf))

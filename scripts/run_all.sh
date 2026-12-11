@@ -2,7 +2,8 @@
 # Runbook for the ZK-EUDR experiments in WSL. Run one stage at a time:
 #   scripts/run_all.sh <stage>
 # Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
-# Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live
+# Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live,
+#   rq2repeat, replay, ablsize, artifact
 # Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -83,6 +84,18 @@ review)    # minutes: RQ1 checks asked by the review; aggregates only in results
   done
   go run ./cmd/percellsize -out results/percell.json 2>&1 | grep -v INF
   $PY scripts/rq1_extra.py --raw "$RAW" --areas "$AREAS" --results results ;;
+rq2repeat) # hours: Groth16 on D1 and D2, classes 0-4, three repetitions, failures kept as rows
+  A=$(best_area)
+  for r in 1 2 3; do RQ2_BACKENDS=groth16 RQ2_DEVICES="D2 4 8g" RQ2_OUT="$ROOT/results/rq2_repeat_r$r.csv" scripts/rq2.sh "$A" 20 "0 1 2 3 4"; done ;;
+replay)    # ~10 min: two real epochs across a map update, then the Foundry replay and baseline tests
+  A=$(best_area)
+  bin_epoch=bin/epoch; go build -o $bin_epoch ./cmd/epoch
+  $bin_epoch -mode replay -keys keys -area "$A" -classes 0,1 -calldata contracts/fixtures -out results/replay_stages.csv
+  (cd contracts && forge test --match-contract ReplayTest -vv | tee ../results/replay_forge.txt && forge test --match-contract SettlementBaselines -vv | tee ../results/baselines_forge.txt) ;;
+ablsize)   # minutes: constraint cost of each mechanism and of a depth-128 state tree
+  go run ./cmd/ablsize -out results/ablation_size.json ;;
+artifact)  # anonymised review artifact in build/artifact
+  scripts/artifact.sh ;;
 rq4live)   # hours: operator proves epochs while the load runs, below / near / above capacity
   A=$(best_area)
   for r in 0.2 0.3 0.6; do scripts/rq4live.sh "$ROOT/tools/fabric-samples/test-network" "$A" "$r" 15m 8 4 8; done ;;

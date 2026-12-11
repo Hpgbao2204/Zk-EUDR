@@ -334,6 +334,9 @@ func run() {
 // dummyCC pads the CellCover slots of an epoch that has no plot records.
 var dummyCC *agg.CC
 
+// epochFile is the calldata file name written by proveEpoch.
+var epochFile = "epoch.json"
+
 func proveEpoch(st *batch.State, bk *keys.Groth16, recs []*batch.Record, cc map[int]agg.CC, ad, wd string) {
 	nu, rmap, rreg := st.Nu, st.Rmap, st.RegRoot
 	var err error
@@ -457,7 +460,7 @@ func proveEpoch(st *batch.State, bk *keys.Groth16, recs []*batch.Record, cc map[
 		}
 		must(os.MkdirAll(*calldir, 0o755))
 		b, _ := json.MarshalIndent(cd, "", "  ")
-		must(os.WriteFile(filepath.Join(*calldir, "epoch.json"), b, 0o644))
+		must(os.WriteFile(filepath.Join(*calldir, epochFile), b, 0o644))
 	}
 }
 
@@ -547,7 +550,7 @@ func fromLog(logPath, ckPath, worldPath string, e int) {
 }
 
 func main() {
-	mode := flag.String("mode", "", "setup | run | log")
+	mode := flag.String("mode", "", "setup | run | log | replay")
 	logPath := flag.String("log", "data/run/log.jsonl", "registration log (mode log)")
 	ckPath := flag.String("ck", "data/run/checkpoints.jsonl", "checkpoints (mode log)")
 	world := flag.String("world", "data/run/world.json", "world file (mode log)")
@@ -560,6 +563,8 @@ func main() {
 		run()
 	case "log":
 		fromLog(*logPath, *ckPath, *world, *ep)
+	case "replay":
+		replay()
 	default:
 		log.Fatal("mode must be setup or run")
 	}

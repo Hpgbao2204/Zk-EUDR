@@ -387,9 +387,11 @@ func (c *Circuit) Define(api frontend.API) error {
 		g.geq0(c.WY[w], bitsFor(T-1))
 		g.geq0(c.WTx[w], 24)
 		g.geq0(c.WTy[w], 24)
-		root := g.merkle(leaf, idx, c.WPath[w])
-		if !p.NoMapTree {
+		if !p.NoMapTree { // the ablation drops the opening, so its cost is the map tree's cost
+			root := g.merkle(leaf, idx, c.WPath[w])
 			api.AssertIsEqual(api.Mul(c.WAct[w], api.Sub(root, c.RMap)), 0)
+		} else {
+			_ = idx
 		}
 		var fb, lb []frontend.Variable
 		for l := range c.WF[w] {

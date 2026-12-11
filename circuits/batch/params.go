@@ -3,6 +3,11 @@
 // volume state, and each emits one leaf of the verdict tree.
 package batch
 
+import (
+	"os"
+	"strconv"
+)
+
 // Record kinds.
 const (
 	KindPad     = 0
@@ -31,9 +36,15 @@ type Ablation struct {
 	NoC2    bool // a harvest without a cached plot verdict passes
 }
 
-// Default parameters.
+// Default parameters. The state depth is 64 unless ZKEUDR_STATE_DEPTH sets it
+// (up to 128, recommended above about a million state keys); keys must be set
+// up again after a change.
 func Default(b int) Params {
-	return Params{B: b, M: 4, K: 4, DS: 64, DL: 32, DV: 32, DR: 20, Gamma: []int64{1000, 800, 500, 250}}
+	ds := 64
+	if v, err := strconv.Atoi(os.Getenv("ZKEUDR_STATE_DEPTH")); err == nil && v >= 16 && v <= 128 {
+		ds = v
+	}
+	return Params{B: b, M: 4, K: 4, DS: ds, DL: 32, DV: 32, DR: 20, Gamma: []int64{1000, 800, 500, 250}}
 }
 
 // U is the number of state accesses per record slot.

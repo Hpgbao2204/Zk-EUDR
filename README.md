@@ -56,10 +56,16 @@ scripts/run_all.sh rq4        # RQ4: Fabric, listener, load, epoch proving, sett
 scripts/rq4par.sh 8           # RQ4: operator throughput with parallel epochs
 scripts/run_all.sh review     # cross-tile and map-update tests, oracle and GDAL checks, per-cell baseline, confusion counts
 scripts/run_all.sh rq4live    # RQ4: operator proves epochs during the load, at 0.2, 0.3 and 0.6 records/s
+scripts/run_all.sh rq2repeat  # RQ2: three repetitions of Groth16 on D1 and D2, classes 0-4
+scripts/run_all.sh replay     # two real epochs across a map update + Foundry replay and settlement baselines
+scripts/run_all.sh ablsize    # constraint cost of each mechanism and of a depth-128 state tree
+scripts/run_all.sh artifact   # anonymised review artifact (aggregate results, fingerprints, synthetic fixture)
 python3 scripts/agg_charts.py # aggregate statistics used in the paper
 ```
 
-Two tests replay the cases that matter most for soundness: `TestCrossTile` proves plots whose edge ranges and inner intervals cross a tile border (they are covered by consecutive runs in two tiles), and `TestHarvestLotAcrossMapUpdate` registers a harvest, updates the map, and closes a lot from it in the next epoch; the harvest verdict is stored with the residual volume (`H(3, nf) -> 2*omega + b`), so the lot inherits the verdict assigned at harvest time, and a plot certified after its harvest does not clear it.
+Two tests replay the cases that matter most for soundness: `TestCrossTile` proves plots whose edge ranges and inner intervals cross a tile border (they are covered by consecutive runs in two tiles), and `TestHarvestLotAcrossMapUpdate` registers a harvest, updates the map, and closes a lot from it in the next epoch; the harvest verdict is stored with the residual volume (`H(3, nf) -> 2*omega + b`), so the lot inherits the verdict assigned at harvest time, and a plot certified after its harvest does not clear it. `epoch -mode replay` repeats this scenario with real proofs for two epochs, and `ReplayTest` settles both on the contract across `setMap`.
+
+The state tree depth is 64 by default; `ZKEUDR_STATE_DEPTH=128` selects the depth recommended above about a million state keys (set up new keys in a separate key directory). `State.SaltKeys` derives verdict-leaf salts as `H(4, k, n)` from a cooperative key, so the cooperative can open its own verdicts without the operator.
 
 ## License
 

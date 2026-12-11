@@ -16,15 +16,16 @@ mkdir -p "$ROOT/bin" "$ROOT/results"
 (cd "$ROOT" && CGO_ENABLED=0 go build -o bin/provebench ./cmd/provebench)
 docker build -q -t zkeudr-device -f "$ROOT/docker/Dockerfile.device" "$ROOT" >/dev/null
 
-# name cpus memory
-DEVICES=("D2 4 8g" "D3 4 4g" "D4 2 1g")
+# name cpus memory (RQ2_DEVICES="D2 4 8g;D3 4 4g" overrides); backends (RQ2_BACKENDS)
+IFS=';' read -r -a DEVICES <<<"${RQ2_DEVICES:-D2 4 8g;D3 4 4g;D4 2 1g}"
+BACKENDS=${RQ2_BACKENDS:-groth16 plonk}
 
 for c in $CLASSES; do
-  for be in groth16 plonk; do
+  for be in $BACKENDS; do
     "$ROOT/bin/provebench" -mode setup -class "$c" -backend "$be" -keys "$KEYS" -out "$ROOT/results/setup.csv"
   done
   "$ROOT/bin/provebench" -mode witness -class "$c" -area "$AREA" -n "$N" -keys "$KEYS"
-  for be in groth16 plonk; do
+  for be in $BACKENDS; do
     A=$(basename "$AREA")
     [ "$SKIP_D1" = 1 ] || "$ROOT/bin/provebench" -mode prove -class "$c" -backend "$be" -keys "$KEYS" -area "$A" -label D1 -out "$OUT" || true
     for d in "${DEVICES[@]}"; do

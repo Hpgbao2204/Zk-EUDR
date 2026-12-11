@@ -124,9 +124,9 @@ func (c *Circuit) Define(api frontend.API) error {
 		api.AssertIsEqual(api.Mul(signed, api.Sub(regRoot, c.Rreg)), 0)
 
 		// ---- log append (real records)
-		nb := g.Bits(N, p.DL)
-		r0, r1 := g.Root2(0, hRec, nb, s.LogSib)
-		if !p.Abl.NoLCEA {
+		if !p.Abl.NoLCEA { // the ablation drops the log path entirely, so its cost is the mechanism's cost
+			nb := g.Bits(N, p.DL)
+			r0, r1 := g.Root2(0, hRec, nb, s.LogSib)
 			api.AssertIsEqual(api.Mul(real, api.Sub(r0, Acc)), 0)
 			Acc = api.Select(real, r1, Acc)
 		}

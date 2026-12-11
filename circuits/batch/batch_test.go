@@ -20,9 +20,11 @@ type world struct {
 	cmA, cmB fr.Element
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldDS(t, 24) }
+
+func newWorldDS(t *testing.T, ds int) *world {
 	p := Default(4)
-	p.DS, p.DL, p.DV, p.DR = 24, 10, 10, 6
+	p.DS, p.DL, p.DV, p.DR = ds, 10, 10, 6
 	w := &world{p: p, coop: NewKey(), trader: NewKey(), cmA: p2.E(1111), cmB: p2.E(2222)}
 	leaves := []fr.Element{
 		p2.Hash(w.cmA, w.coop.PKH(), p2.E(500)),

@@ -12,9 +12,27 @@ import (
 	"github.com/Hpgbao2204/zk-eudr/internal/p2"
 )
 
+// Pos is a leaf position of up to 128 bits.
+type Pos struct{ Hi, Lo uint64 }
+
+func (p Pos) shr(n int) Pos {
+	switch {
+	case n == 0:
+		return p
+	case n >= 128:
+		return Pos{}
+	case n >= 64:
+		return Pos{0, p.Hi >> (n - 64)}
+	default:
+		return Pos{p.Hi >> n, p.Lo>>n | p.Hi<<(64-n)}
+	}
+}
+
+func (p Pos) bit(n int) uint64 { return p.shr(n).Lo & 1 }
+
 type node struct {
 	level int
-	idx   uint64
+	idx   Pos
 }
 
 // Tree is a sparse Merkle tree.
@@ -22,33 +40,39 @@ type Tree struct {
 	Depth int
 	zero  []fr.Element
 	nodes map[node]fr.Element
-	keys  map[uint64]fr.Element
-	vals  map[uint64]fr.Element
+	keys  map[Pos]fr.Element
+	vals  map[Pos]fr.Element
 }
 
-// New returns an empty tree (Depth <= 64).
+// New returns an empty tree (Depth <= 128).
 func New(depth int) *Tree {
 	z := make([]fr.Element, depth+1)
 	for i := 1; i <= depth; i++ {
 		z[i] = p2.Compress(z[i-1], z[i-1])
 	}
-	return &Tree{Depth: depth, zero: z, nodes: map[node]fr.Element{}, keys: map[uint64]fr.Element{}, vals: map[uint64]fr.Element{}}
+	return &Tree{Depth: depth, zero: z, nodes: map[node]fr.Element{}, keys: map[Pos]fr.Element{}, vals: map[Pos]fr.Element{}}
 }
 
 // Pos is the leaf position of a key.
-func (t *Tree) Pos(key fr.Element) uint64 {
+func (t *Tree) Pos(key fr.Element) Pos {
 	b := key.Bytes()
-	var v uint64
+	var v Pos
 	for i := 0; i < 8; i++ {
-		v |= uint64(b[31-i]) << (8 * i)
+		v.Lo |= uint64(b[31-i]) << (8 * i)
+		v.Hi |= uint64(b[23-i]) << (8 * i)
 	}
-	if t.Depth < 64 {
-		v &= (1 << t.Depth) - 1
+	switch {
+	case t.Depth < 64:
+		v.Hi, v.Lo = 0, v.Lo&((1<<t.Depth)-1)
+	case t.Depth == 64:
+		v.Hi = 0
+	case t.Depth < 128:
+		v.Hi &= (1 << (t.Depth - 64)) - 1
 	}
 	return v
 }
 
-func (t *Tree) get(level int, idx uint64) fr.Element {
+func (t *Tree) get(level int, idx Pos) fr.Element {
 	if v, ok := t.nodes[node{level, idx}]; ok {
 		return v
 	}
@@ -56,7 +80,7 @@ func (t *Tree) get(level int, idx uint64) fr.Element {
 }
 
 // Root of the tree.
-func (t *Tree) Root() fr.Element { return t.get(t.Depth, 0) }
+func (t *Tree) Root() fr.Element { return t.get(t.Depth, Pos{}) }
 
 // Get returns the value of key and whether it is present.
 func (t *Tree) Get(key fr.Element) (fr.Element, bool) {
@@ -83,10 +107,12 @@ type Op struct {
 // ErrOccupied: the position of key holds another key.
 var ErrOccupied = errors.New("smt: position occupied by another key")
 
-func (t *Tree) path(pos uint64) []fr.Element {
+func (t *Tree) path(pos Pos) []fr.Element {
 	s := make([]fr.Element, t.Depth)
 	for l := 0; l < t.Depth; l++ {
-		s[l] = t.get(l, (pos>>l)^1)
+		q := pos.shr(l)
+		q.Lo ^= 1
+		s[l] = t.get(l, q)
 	}
 	return s
 }
@@ -115,12 +141,12 @@ func (t *Tree) Update(key, val fr.Element) (Op, error) {
 	t.nodes[node{0, pos}] = cur
 	for l := 0; l < t.Depth; l++ {
 		s := op.Siblings[l]
-		if (pos>>l)&1 == 1 {
+		if pos.bit(l) == 1 {
 			cur = p2.Compress(s, cur)
 		} else {
 			cur = p2.Compress(cur, s)
 		}
-		t.nodes[node{l + 1, pos >> (l + 1)}] = cur
+		t.nodes[node{l + 1, pos.shr(l + 1)}] = cur
 	}
 	op.NewRoot = cur
 	return op, nil
