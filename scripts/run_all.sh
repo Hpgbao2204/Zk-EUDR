@@ -91,7 +91,9 @@ replay)    # ~10 min: two real epochs across a map update, then the Foundry repl
   A=$(best_area)
   bin_epoch=bin/epoch; go build -o $bin_epoch ./cmd/epoch
   $bin_epoch -mode replay -keys keys -area "$A" -classes 0,1 -calldata contracts/fixtures -out results/replay_stages.csv
-  (cd contracts && forge test --match-contract ReplayTest -vv | tee ../results/replay_forge.txt && forge test --match-contract SettlementBaselines -vv | tee ../results/baselines_forge.txt) ;;
+  (cd contracts && { forge test --match-contract ReplayTest -vv | tee ../results/replay_forge.txt; forge test --match-contract SettlementBaselines -vv | tee ../results/baselines_forge.txt; }) ;;
+rq4live06) # rerun of the 0.6 records/s point only
+  A=$(best_area); scripts/rq4live.sh "$ROOT/tools/fabric-samples/test-network" "$A" 0.6 15m 8 4 8 ;;
 ablsize)   # minutes: constraint cost of each mechanism and of a depth-128 state tree
   go run ./cmd/ablsize -out results/ablation_size.json ;;
 artifact)  # anonymised review artifact in build/artifact

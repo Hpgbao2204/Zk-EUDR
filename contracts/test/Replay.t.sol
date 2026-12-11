@@ -51,8 +51,10 @@ contract ReplayTest is Test {
         assertEq(s.epoch(), 2);
         assertEq(x2[11] - x2[10], 4, "epoch 2 records");
         assertEq(x2[13] - x2[12], 2, "epoch 2 flagged");
-        // a replay of epoch 2 is rejected
+        // a replay of epoch 2 is rejected (signatures built before expectRevert,
+        // which applies to the next external call)
+        bytes[] memory sg3 = sig1(s, 3, 3, x2[1], x2[3]);
         vm.expectRevert();
-        s.submitEpoch(x2, 3, p2, sig1(s, 3, 3, x2[1], x2[3]));
+        s.submitEpoch(x2, 3, p2, sg3);
     }
 }
