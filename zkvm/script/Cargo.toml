@@ -1,0 +1,22 @@
+[package]
+version = "0.1.0"
+name = "ccvm-script"
+edition = "2021"
+default-run = "ccvm"
+
+[[bin]]
+name = "ccvm"
+path = "src/bin/main.rs"
+
+[dependencies]
+sp1-sdk = { version = "6.0.1", features = ["blocking"] }
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+clap = { version = "4.0", features = ["derive", "env"] }
+ccvm-lib = { path = "../lib" }
+
+[build-dependencies]
+sp1-build = { version = "6.0.1" }
+
+[features]
+native-gnark = ["sp1-sdk/native-gnark"]

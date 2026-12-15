@@ -3,7 +3,7 @@
 #   scripts/run_all.sh <stage>
 # Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
 # Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live,
-#   rq2repeat, replay, ablsize, artifact
+#   rq2repeat, replay, ablsize, artifact, zkvm, fuzz
 # Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -101,6 +101,10 @@ artifact)  # anonymised review artifact in build/artifact
 rq4live)   # hours: operator proves epochs while the load runs, below / near / above capacity
   A=$(best_area)
   for r in 0.2 0.3 0.6; do scripts/rq4live.sh "$ROOT/tools/fabric-samples/test-network" "$A" "$r" 15m 8 4 8; done ;;
+zkvm)      # ~1-2 h: SP1 zkVM baseline of CellCover (cycles for 20 plots/class, 3 compressed proofs/class)
+  A=$(best_area); scripts/zkvm.sh "$A" 20 3 "0 1 2 3 4" ;;
+fuzz)      # ~2-3 h CPU: 100k synthetic polygons vs an independent oracle, 1000 plots x 10 witness mutations
+  go run ./cmd/fuzzcc -geo 12500 -circ 1000 -out results/fuzz.json ;;
 *) echo "unknown stage"; exit 1 ;;
 esac
 echo "=== $stage done $(date -Is)"
