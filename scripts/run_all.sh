@@ -3,7 +3,7 @@
 #   scripts/run_all.sh <stage>
 # Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
 # Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live,
-#   rq2repeat, replay, ablsize, artifact, zkvm, fuzz
+#   rq2repeat, replay, ablsize, artifact, zkvm, fuzz, epcis
 # Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -105,6 +105,8 @@ zkvm)      # ~1-2 h: SP1 zkVM baseline of CellCover (cycles for 20 plots/class, 
   A=$(best_area); scripts/zkvm.sh "$A" 20 3 "0 1 2 3 4" ;;
 fuzz)      # ~2-3 h CPU: 100k synthetic polygons vs an independent oracle, 1000 plots x 10 witness mutations
   go run ./cmd/fuzzcc -geo 12500 -circ 1000 -out results/fuzz.json ;;
+epcis)     # seconds: EPCIS 2.0 events and TRACES DDS v4 messages for the synthetic area, validated against the official schemas
+  PY=$PY scripts/epcis.sh "$AREAS/synth" ;;
 *) echo "unknown stage"; exit 1 ;;
 esac
 echo "=== $stage done $(date -Is)"
