@@ -3,7 +3,7 @@
 #   scripts/run_all.sh <stage>
 # Stages (in order): check pyenv test areas rq1 rq3 rq2keys rq2d1 rq2docker epoch rq4
 # Review stages: review (cross-tile, oracle, GDAL, per-cell baseline, confusion counts), rq4live,
-#   rq2repeat, replay, ablsize, artifact, zkvm, fuzz, epcis
+#   rq2repeat, replay, ablsize, artifact, zkvm, fuzz, epcis, rq1area
 # Logs go to results/logs/<stage>.log; CSVs to results/. Data is read from ../data.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -107,6 +107,9 @@ fuzz)      # ~2-3 h CPU: 100k synthetic polygons vs an independent oracle, 1000 
   go run ./cmd/fuzzcc -geo 12500 -circ 1000 -out results/fuzz.json ;;
 epcis)     # seconds: EPCIS 2.0 events and TRACES DDS v4 messages for the synthetic area, validated against the official schemas
   PY=$PY scripts/epcis.sh "$AREAS/synth" ;;
+rq1area)   # minutes: forest touched by flagged and missed plots as contact, union of cells and exact intersection
+  rm -f results/rq1_area.jsonl
+  for a in ro:-10 to:-12 es:-20 synth:-11; do go run ./cmd/rq1area -area "$AREAS/${a%%:*}" -name "${a%%:*}" -lat0 "${a#*:}" -out results/rq1_area.jsonl; done ;;
 *) echo "unknown stage"; exit 1 ;;
 esac
 echo "=== $stage done $(date -Is)"

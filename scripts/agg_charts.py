@@ -5,7 +5,7 @@ q=np.linspace(0,1,41)
 R={}
 for s in ['ro','to','es','synth']:
     d=pd.read_csv(f'rq1_{s}.csv'); r={}
-    lat={'ro':-11,'to':-10,'es':-20,'synth':-11}[s]; ch=CELL_HA*np.cos(np.radians(lat))
+    lat={'ro':-10.47,'to':-12.47,'es':-20.47,'synth':-11}[s]; ch=CELL_HA*np.cos(np.radians(lat))
     for c in ['ha','v','rows','cells','words','max_runs','max_cross','sum_r']:
         r['q_'+c]=[float(x) for x in d[c].quantile(q)]
     fl=d[d.k>0]; ok=d[d.k==0]
